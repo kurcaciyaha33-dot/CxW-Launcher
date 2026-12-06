@@ -144,7 +144,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -158,6 +158,9 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
+
+      - name: Install Android native build tools
+        run: sdkmanager --install "cmake;3.30.5" "ndk;27.3.13750724"
 
       - name: Build all Android ABI APKs
         working-directory: android/amethyst
