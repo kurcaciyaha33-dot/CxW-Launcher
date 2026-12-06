@@ -23,7 +23,7 @@ jobs:
       release_needed: ${{ steps.version.outputs.release_needed }}
     steps:
       - name: Checkout full history and tags
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           submodules: recursive
@@ -80,10 +80,10 @@ jobs:
       CXW_AZURE_CLIENT_ID: ${{ secrets.CXW_AZURE_CLIENT_ID }}
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python x64
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           architecture: x64
@@ -100,7 +100,7 @@ jobs:
           Compress-Archive -Path "dist\CxWLauncher" -DestinationPath "release-assets\CxWLauncher-Windows-x64-portable.zip" -CompressionLevel NoCompression
 
       - name: Upload Windows x64 assets
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: release-windows-x64
           path: release-assets/*
@@ -116,7 +116,7 @@ jobs:
       CXW_AZURE_CLIENT_ID: ${{ secrets.CXW_AZURE_CLIENT_ID }}
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Confirm native ARM64 Python and build portable package
         shell: pwsh
@@ -149,13 +149,15 @@ jobs:
           submodules: recursive
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
 
       - name: Build all Android ABI APKs
         working-directory: android/amethyst
@@ -174,7 +176,7 @@ jobs:
           done
 
       - name: Upload Android APKs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: release-android-apks
           path: android/dist-apks/CxW_Launcher-*.apk
@@ -188,10 +190,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout release notes
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download all build assets
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v5
         with:
           pattern: release-*
           path: release-assets
@@ -234,16 +236,18 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout download page
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
+        with:
+          enablement: true
 
       - name: Upload website
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: docs
 
       - name: Publish download page
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
