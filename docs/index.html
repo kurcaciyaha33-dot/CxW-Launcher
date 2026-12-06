@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#171915">
+  <meta name="description" content="Unduh CxW Launcher untuk Windows dan Android. Dapatkan installer, portable, dan APK untuk semua ABI yang didukung.">
+  <title>CxW Launcher — Unduhan</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #171915;
+      --panel: #22251f;
+      --panel-hi: #2d3128;
+      --line: #444a3c;
+      --text: #f3f5ee;
+      --muted: #b7bcae;
+      --green: #61b33f;
+      --green-dark: #326c24;
+      --gold: #d7a928;
+      --blue: #3997d3;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(ellipse at 78% 0%, #30432a 0, transparent 43%), var(--bg);
+      color: var(--text);
+      font: 16px/1.55 "Segoe UI", Arial, sans-serif;
+    }
+    a { color: inherit; }
+    .wrap { width: min(1120px, calc(100% - 32px)); margin: 0 auto; }
+    header { border-bottom: 1px solid #ffffff18; background: #10120fe8; }
+    .nav { min-height: 76px; display: flex; align-items: center; gap: 14px; }
+    .mark {
+      display: grid; place-items: center; width: 44px; height: 44px;
+      background: var(--green); border: 3px solid #97df64; box-shadow: 0 4px 0 #28541e;
+      color: #10160d; font-size: 24px; font-weight: 1000; text-decoration: none;
+    }
+    .brand { font-weight: 900; letter-spacing: .02em; }
+    .brand small { display: block; color: var(--green); font-size: 10px; letter-spacing: .18em; }
+    .nav-links { margin-left: auto; display: flex; gap: 22px; color: var(--muted); font-size: 14px; }
+    .nav-links a { text-decoration: none; }
+    .nav-links a:hover { color: white; }
+    .hero { padding: 72px 0 60px; }
+    .eyebrow { color: #b5e396; font-size: 12px; font-weight: 900; letter-spacing: .2em; text-transform: uppercase; }
+    h1 { max-width: 760px; margin: 9px 0 14px; font-size: clamp(38px, 7vw, 72px); line-height: .99; letter-spacing: -.045em; }
+    .hero p { max-width: 670px; color: var(--muted); font-size: 18px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
+    .button {
+      display: inline-flex; justify-content: center; align-items: center; min-height: 48px;
+      padding: 0 18px; border: 2px solid #26391f; border-bottom-width: 5px;
+      background: var(--green); color: #fff; font-weight: 900; text-decoration: none;
+      text-transform: uppercase; letter-spacing: .04em;
+    }
+    .button:hover { background: #73c64e; }
+    .button.secondary { background: #33372f; border-color: #171915; border-bottom-color: #171915; }
+    .button.secondary:hover { background: #454b40; }
+    .button.disabled { opacity: .5; pointer-events: none; }
+    .release-state { margin-top: 16px; color: var(--muted); font-size: 13px; }
+    section { padding: 30px 0 48px; }
+    .section-head { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+    h2 { margin: 0; font-size: 28px; }
+    .section-head p { margin: 3px 0 0; color: var(--muted); }
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .card { padding: 20px; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--accent, var(--green)); }
+    .card h3 { margin: 0 0 5px; font-size: 18px; }
+    .card p { min-height: 44px; margin: 0 0 16px; color: var(--muted); font-size: 14px; }
+    .card .button { width: 100%; font-size: 13px; }
+    .abi { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 12px; margin-top: 14px; }
+    .abi span { color: var(--muted); font-size: 14px; }
+    .abi a { color: #c9f1b1; font-size: 13px; font-weight: 800; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    .games { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+    .game { padding: 17px; min-height: 136px; background: var(--panel); border: 1px solid var(--line); border-bottom: 4px solid var(--accent, var(--green)); text-decoration: none; }
+    .game:hover { background: var(--panel-hi); transform: translateY(-2px); }
+    .game strong { display: block; margin-bottom: 7px; }
+    .game span { color: var(--muted); font-size: 13px; }
+    .gold { --accent: var(--gold); }
+    .blue { --accent: var(--blue); }
+    .feature-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .feature { padding: 16px 18px; background: #1e211b; border-left: 3px solid var(--green); color: var(--muted); }
+    .feature strong { display: block; color: var(--text); }
+    footer { border-top: 1px solid #ffffff18; padding: 25px 0 34px; color: var(--muted); font-size: 13px; }
+    footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+    footer a { color: #c9f1b1; }
+    @media (max-width: 800px) {
+      .grid { grid-template-columns: 1fr; }
+      .card p { min-height: auto; }
+      .games { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .feature-row { grid-template-columns: 1fr; }
+      .nav-links { gap: 12px; }
+    }
+    @media (max-width: 480px) {
+      .nav { min-height: 66px; }
+      .nav-links { font-size: 12px; }
+      .nav-links a:nth-child(2) { display: none; }
+      .hero { padding: 54px 0 42px; }
+      .hero p { font-size: 16px; }
+      .section-head { display: block; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <a class="mark" href="#top" aria-label="CxW Launcher home">C</a>
+      <div class="brand">CxW Launcher<small>GAME LIBRARY</small></div>
+      <nav class="nav-links" aria-label="Navigasi utama">
+        <a href="#downloads">Unduhan</a>
+        <a href="#games">Game</a>
+        <a href="https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest">Release</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top" class="wrap">
+    <div class="hero">
+      <div class="eyebrow">Minecraft, satu launcher</div>
+      <h1>Play Minecraft your way.</h1>
+      <p>CxW Launcher menyatukan Java Edition, Bedrock, Dungeons, dan Legends dalam satu library. Pilih paket untuk perangkatmu dan mulai bermain.</p>
+      <div class="actions">
+        <a id="hero-download" class="button" href="https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest">Unduh versi terbaru</a>
+        <a class="button secondary" href="https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest">Semua release</a>
+      </div>
+      <div id="release-state" class="release-state" role="status">Memeriksa release terbaru…</div>
+    </div>
+
+    <section id="downloads">
+      <div class="section-head">
+        <div><h2>Unduh CxW Launcher</h2><p>Installer Windows, paket portable, dan APK Android.</p></div>
+      </div>
+      <div class="grid">
+        <article class="card">
+          <h3>Windows Setup</h3>
+          <p>Installer untuk Windows x64. Memasang launcher dan membuat shortcut.</p>
+          <a class="button release-asset" data-pattern="^CxWLauncherSetup_.*\.exe$" href="https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest">Unduh installer</a>
+        </article>
+        <article class="card">
+          <h3>Windows Portable x64</h3>
+          <p>Jalankan paket portable di PC Windows dengan prosesor x64.</p>
+          <a class="button release-asset" data-name="CxWLauncher-Windows-x64-portable.zip" href="https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest">Unduh portable x64</a>
+        </article>
+        <article class="card">
+          <h3>Windows Portable ARM64</h3>
+          <p>Paket native untuk perangkat Windows on ARM.</p>
+          <a class="button release-asset" data-name="CxWLauncher-Windows-arm64-portable.zip" href="https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest">Unduh portable ARM64</a>
+        </article>
+      </div>
+
+      <div class="card" style="--accent:var(--green); margin-top:14px">
+        <h3>Android — pilih ABI perangkat</h3>
+        <p>Pilih Universal jika tidak tahu ABI perangkatmu. Android 8.1 atau lebih baru.</p>
+        <div class="abi">
+          <span>ARM64 (arm64-v8a)</span><a class="release-asset" data-name="CxW_Launcher-arm64-v8a.apk" href="https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest">Unduh APK</a>
+          <span>ARM32 (armeabi-v7a)</span><a class="release-asset" data-name="CxW_Launcher-armeabi-v7a.apk" href="https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest">Unduh APK</a>
+          <span>x86</span><a class="release-asset" data-name="CxW_Launcher-x86.apk" href="https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest">Unduh APK</a>
+          <span>x86_64</span><a class="release-asset" data-name="CxW_Launcher-x86_64.apk" href="https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest">Unduh APK</a>
+          <span>Universal</span><a class="release-asset" data-name="CxW_Launcher-Universal.apk" href="https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest">Unduh APK</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="games">
+      <div class="section-head">
+        <div><h2>Game dalam library</h2><p>Buka halaman resmi untuk detail dan opsi pembelian game.</p></div>
+      </div>
+      <div class="games">
+        <a class="game" href="https://www.minecraft.net/en-us/download"><strong>Java Edition</strong><span>Vanilla · Fabric · Forge</span></a>
+        <a class="game" href="https://www.minecraft.net/en-us/about-minecraft"><strong>Bedrock</strong><span>Minecraft for Windows</span></a>
+        <a class="game gold" href="https://www.minecraft.net/en-us/about-dungeons-ii"><strong>Dungeons II</strong><span>Halaman game resmi</span></a>
+        <a class="game gold" href="https://www.minecraft.net/en-us/about-dungeons"><strong>Dungeons</strong><span>Halaman game resmi</span></a>
+        <a class="game blue" href="https://www.minecraft.net/en-us/about-legends"><strong>Legends</strong><span>Halaman game resmi</span></a>
+      </div>
+    </section>
+
+    <section>
+      <div class="feature-row">
+        <div class="feature"><strong>Edition launcher</strong>Vanilla, Fabric, Forge, mods, resource packs, dan Java runtime.</div>
+        <div class="feature"><strong>Pilihan akun</strong>Microsoft, Ely.by, dan akun offline.</div>
+        <div class="feature"><strong>Rilis terbuka</strong>Setiap paket disertai catatan rilis dan checksum SHA-256.</div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>CxW Launcher oleh CoCo X Who? · Launcher komunitas tidak resmi.</span>
+      <span><a href="https://github.com/kurcaciyaha33-dot/CxW-Launcher">Source</a> · <a href="https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest">Release notes</a></span>
+    </div>
+  </footer>
+
+  <script>
+    const repo = "kurcaciyaha33-dot/CxW-Launcher";
+    const releaseUrl = `https://api.github.com/repos/${repo}/releases/latest`;
+    const releaseFallback = `https://github.com/${repo}/releases/latest`;
+    const state = document.getElementById("release-state");
+
+    async function loadLatestRelease() {
+      try {
+        const response = await fetch(releaseUrl, { headers: { Accept: "application/vnd.github+json" } });
+        if (!response.ok) throw new Error(`GitHub API ${response.status}`);
+        const release = await response.json();
+        const assets = new Map(release.assets.map(asset => [asset.name, asset.browser_download_url]));
+        for (const link of document.querySelectorAll(".release-asset")) {
+          const exactName = link.dataset.name;
+          const pattern = link.dataset.pattern ? new RegExp(link.dataset.pattern) : null;
+          const match = exactName
+            ? assets.get(exactName)
+            : release.assets.find(asset => pattern?.test(asset.name))?.browser_download_url;
+          if (match) link.href = match;
+          else link.classList.add("disabled");
+        }
+        const setup = release.assets.find(asset => /^CxWLauncherSetup_.*\.exe$/.test(asset.name));
+        if (setup) document.getElementById("hero-download").href = setup.browser_download_url;
+        state.textContent = `Release ${release.tag_name} · ${release.assets.length} file unduhan`;
+        document.title = `CxW Launcher ${release.tag_name} — Unduhan`;
+      } catch (error) {
+        state.innerHTML = `Daftar unduhan release belum dapat dimuat. <a href="${releaseFallback}">Buka release terbaru di GitHub</a>.`;
+      }
+    }
+    loadLatestRelease();
+  </script>
+</body>
+</html>

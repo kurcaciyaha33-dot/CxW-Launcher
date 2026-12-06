@@ -1,4 +1,4 @@
-# CxW Launcher 2.21.7
+# CxW Launcher 2.21.9
 
 Minecraft launcher built with PyQt6 and `minecraft-launcher-lib`, with an image-led, Minecraft.net-inspired game library, game-specific colors, editorial news cards, and a prominent play bar. Java Edition is installed and launched using Minecraft version metadata, assets, Java selection, and game commands; it is not a `minecraft://` placeholder. Desktop layout adapts to narrow Windows, macOS, and Linux windows; Android uses the same edition flow and rotates with the device, then opens Java gameplay in sensor landscape.
 
@@ -28,6 +28,8 @@ Data is stored under `~/.mc_py_launcher/` (settings, accounts, installations, Ja
 | Android | `android/amethyst/gradlew.bat :app_pojavlauncher:packageCxwApks` | Four ABI APKs and one universal APK in `android/dist-apks/` |
 
 GitHub Actions builds Windows x64 setup, Windows x64/ARM64 portable packages, and all Android ABI APKs. On the default branch, a new `APP_VERSION` automatically becomes a `v<version>` GitHub Release with generated notes and SHA-256 checksums.
+
+Public downloads: [CxW Launcher downloads](https://kurcaciyaha33-dot.github.io/CxW-Launcher/).
 
 For Microsoft sign-in in release builds, add the public Azure Application ID as the repository Actions secret `CXW_AZURE_CLIENT_ID`. If it is absent, Windows builds leave Microsoft sign-in disabled; Android keeps its built-in public client fallback.
 
