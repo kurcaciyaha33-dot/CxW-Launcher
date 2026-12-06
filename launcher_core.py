@@ -269,8 +269,9 @@ def prepare_instance(inst: dict, mc_dir: str, java_for, callback: dict, log) -> 
     vid = inst.get("installed_id")
     mc, loader = inst["version"], inst["loader"].lower()
     if vid and vid in installed_ids(mc_dir):
-        # Verify and repair the official game files before making the launch command.
-        mll.install.install_minecraft_version(mc, mc_dir, callback=callback)
+        # An installation is durable: reuse its existing libraries, assets and client data
+        # on later launches. The installation flow runs only when this instance is absent.
+        log(f"Versi {vid} sudah terpasang; memakai assets dan data yang ada.")
         return vid
     java = java_for(heuristic_java_major(mc))
     if loader == "vanilla":

@@ -35,8 +35,8 @@ jobs:
         shell: bash
         run: |
           version="$(python3 -c 'import config; print(config.APP_VERSION)')"
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "config.APP_VERSION must use MAJOR.MINOR.PATCH; got: $version" >&2
+          if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){2,3}$ ]]; then
+            echo "config.APP_VERSION must use three or four numeric components; got: $version" >&2
             exit 1
           fi
 
@@ -69,7 +69,6 @@ jobs:
               exit 1
             fi
           fi
-
           echo "release_needed=true" >> "$GITHUB_OUTPUT"
 
   windows-x64:
@@ -81,13 +80,11 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v7
-
       - name: Set up Python x64
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           architecture: x64
-
       - name: Build setup and portable x64
         shell: pwsh
         run: |
@@ -98,7 +95,6 @@ jobs:
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
           Copy-Item "dist\CxWLauncherSetup_${{ needs.prepare.outputs.version }}.exe" release-assets
           Compress-Archive -Path "dist\CxWLauncher" -DestinationPath "release-assets\CxWLauncher-Windows-x64-portable.zip" -CompressionLevel NoCompression
-
       - name: Upload Windows x64 assets
         uses: actions/upload-artifact@v5
         with:
@@ -117,7 +113,6 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v7
-
       - name: Confirm native ARM64 Python and build portable package
         shell: pwsh
         run: |
@@ -128,12 +123,115 @@ jobs:
           if (-not (Test-Path "dist\CxWLauncher\CxWLauncher.exe")) { throw "Portable ARM64 launcher was not produced." }
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
           Compress-Archive -Path "dist\CxWLauncher" -DestinationPath "release-assets\CxWLauncher-Windows-arm64-portable.zip" -CompressionLevel NoCompression
-
       - name: Upload Windows ARM64 asset
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: release-windows-arm64
           path: release-assets/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  macos:
+    needs: prepare
+    if: needs.prepare.outputs.release_needed == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: x64
+          - runner: macos-15
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    env:
+      CXW_AZURE_CLIENT_ID: ${{ secrets.CXW_AZURE_CLIENT_ID }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Build macOS app
+        run: |
+          bash build_macos.sh
+          test -d dist/CxWLauncher.app
+          mkdir -p release-assets
+          ditto -c -k --sequesterRsrc --keepParent dist/CxWLauncher.app "release-assets/CxWLauncher-macOS-${{ matrix.arch }}.zip"
+      - name: Upload macOS asset
+        uses: actions/upload-artifact@v5
+        with:
+          name: release-macos-${{ matrix.arch }}
+          path: release-assets/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  linux:
+    needs: prepare
+    if: needs.prepare.outputs.release_needed == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x64
+            deb_arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            deb_arch: arm64
+    runs-on: ${{ matrix.runner }}
+    env:
+      CXW_AZURE_CLIENT_ID: ${{ secrets.CXW_AZURE_CLIENT_ID }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Build Linux packages
+        shell: bash
+        run: |
+          bash build_linux.sh
+          mkdir -p release-assets
+          tar_file="$(find dist/packages -maxdepth 1 -type f -name 'CxWLauncher-linux-*.tar.gz' -print -quit)"
+          test -n "$tar_file" && test -s "$tar_file"
+          cp "$tar_file" "release-assets/CxWLauncher-Linux-${{ matrix.arch }}.tar.gz"
+          deb_file="$(find dist/packages -maxdepth 1 -type f -name 'cxwlauncher_${{ matrix.deb_arch }}_*.deb' -print -quit)"
+          if [[ -n "$deb_file" ]]; then
+            cp "$deb_file" "release-assets/CxWLauncher-Linux-${{ matrix.arch }}.deb"
+          fi
+      - name: Upload Linux assets
+        uses: actions/upload-artifact@v5
+        with:
+          name: release-linux-${{ matrix.arch }}
+          path: release-assets/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  linux-x86:
+    needs: prepare
+    if: needs.prepare.outputs.release_needed == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      CXW_AZURE_CLIENT_ID: ${{ secrets.CXW_AZURE_CLIENT_ID }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+      - name: Enable 32-bit container emulation
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: i386
+      - name: Build Linux i386 package
+        run: bash tools/build_linux_x86_deb.sh
+      - name: Upload Linux x86 asset
+        uses: actions/upload-artifact@v5
+        with:
+          name: release-linux-x86
+          path: dist/packages/CxWLauncher-Linux-x86.deb
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -147,21 +245,17 @@ jobs:
         uses: actions/checkout@v7
         with:
           submodules: recursive
-
       - name: Set up JDK 17
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
-
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
-
       - name: Install Android native build tools
         run: sdkmanager --install "cmake;3.30.5" "ndk;27.3.13750724"
-
       - name: Build all Android ABI APKs
         working-directory: android/amethyst
         env:
@@ -177,7 +271,6 @@ jobs:
             CxW_Launcher-Universal.apk; do
             test -s "../dist-apks/$apk" || { echo "Missing Android package: $apk" >&2; exit 1; }
           done
-
       - name: Upload Android APKs
         uses: actions/upload-artifact@v5
         with:
@@ -188,20 +281,18 @@ jobs:
           retention-days: 7
 
   release:
-    needs: [prepare, windows-x64, windows-arm64, android]
+    needs: [prepare, windows-x64, windows-arm64, macos, linux, linux-x86, android]
     if: needs.prepare.outputs.release_needed == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout release notes
         uses: actions/checkout@v7
-
       - name: Download all build assets
         uses: actions/download-artifact@v5
         with:
           pattern: release-*
           path: release-assets
           merge-multiple: true
-
       - name: Create checksums and publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -214,18 +305,19 @@ jobs:
             echo "Missing curated release notes: $notes_file" >&2
             exit 1
           fi
-
+          mapfile -t files < <(find release-assets -maxdepth 1 -type f -printf '%f\n' | sort)
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo "No build assets were downloaded." >&2
+            exit 1
+          fi
           (
             cd release-assets
-            sha256sum $(find . -maxdepth 1 -type f -printf '%f\n' ! -name SHA256SUMS.txt | sort) > SHA256SUMS.txt
+            sha256sum "${files[@]}" > SHA256SUMS.txt
           )
-          notes="$(cat "$notes_file")"
-          assets=(release-assets/*)
-          gh release create "$RELEASE_TAG" "${assets[@]}" \
+          gh release create "$RELEASE_TAG" release-assets/* \
             --target "$GITHUB_SHA" \
             --title "CxW Launcher $RELEASE_VERSION" \
-            --notes "$notes" \
-            --generate-notes
+            --notes-file "$notes_file"
 
   downloads-site:
     if: github.ref_name == github.event.repository.default_branch
@@ -240,17 +332,14 @@ jobs:
     steps:
       - name: Checkout download page
         uses: actions/checkout@v7
-
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
         with:
           enablement: true
-
       - name: Upload website
         uses: actions/upload-pages-artifact@v5
         with:
           path: docs
-
       - name: Publish download page
         id: deployment
         uses: actions/deploy-pages@v5

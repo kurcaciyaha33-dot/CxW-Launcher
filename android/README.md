@@ -2,7 +2,7 @@
 
 This Android build follows the same CxW game library, edition colors, play flow, and Minecraft.net-inspired visual system as the Windows launcher. Kotlin adapts the UI and Android-specific storage, authentication, installation, and touch behavior; the Java Edition JVM/native runtime is adapted from [Angel Aura Amethyst](https://github.com/AngelAuraMC/Amethyst-Android), based on PojavLauncher. Its upstream license and notices remain in `amethyst/LICENSE` and `amethyst/app_pojavlauncher/src/main/assets/about_en.txt`.
 
-## Build (2.21.9)
+## Build (2.22.1.0)
 
 From `android/amethyst`, run:
 

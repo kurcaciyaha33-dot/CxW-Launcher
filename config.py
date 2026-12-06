@@ -7,7 +7,7 @@ from pathlib import Path
 
 APP_NAME = "CxW Launcher"
 APP_SUBTITLE = "MINECRAFT LAUNCHER"
-APP_VERSION = "2.21.9"
+APP_VERSION = "2.22.1.0"
 LAUNCHER_ID = "CxWLauncher"
 USER_AGENT = f"{LAUNCHER_ID}/{APP_VERSION} (python-minecraft-launcher)"
 
