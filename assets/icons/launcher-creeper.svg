@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="grass" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#78c850"/>
+      <stop offset="0.52" stop-color="#55a832"/>
+      <stop offset="1" stop-color="#34751d"/>
+    </linearGradient>
+    <linearGradient id="shade" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#071a05" stop-opacity=".2"/>
+    </linearGradient>
+  </defs>
+  <rect x="14" y="14" width="228" height="228" rx="30" fill="#172315"/>
+  <path d="M38 34h180v188H38z" fill="url(#grass)"/>
+  <path d="M38 34h180v188H38z" fill="url(#shade)"/>
+  <path d="M67 68h42v42H67zm80 0h42v42h-42zM109 109h38v37h-20v29H93v-29h16zm-42 37h26v26H67zm96 0h26v26h-26z" fill="#172315"/>
+  <path d="M40 36h176" stroke="#b0e77d" stroke-opacity=".5" stroke-width="4"/>
+</svg>

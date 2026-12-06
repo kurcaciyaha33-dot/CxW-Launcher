@@ -1,0 +1,180 @@
+"""Tema gelap ala launcher resmi Minecraft + helper ikon."""
+import os
+from functools import lru_cache
+
+from PyQt6.QtGui import QIcon
+
+import config
+
+BG = "#202020"
+SIDEBAR = "#141414"
+CARD = "#292929"
+CARD_HOVER = "#343434"
+TEXT = "#F2F2F2"
+SUBTLE = "#A8A8A8"
+GREEN = "#3C8527"
+GREEN_LIGHT = "#52A535"
+GREEN_DARK = "#1D4D13"
+GOLD = "#D7A928"
+GOLD_DARK = "#704B09"
+BLUE = "#2C8FD6"
+BLUE_DARK = "#124B78"
+RED = config.MOJANG_RED
+
+
+def play_button_style(accent: str = GREEN_LIGHT, edge: str = GREEN_DARK) -> str:
+    return f"""
+        QPushButton#playBtn {{ background:{accent}; color:#FFFFFF; border:2px solid {edge};
+            border-bottom:5px solid {edge}; border-radius:0; font-size:22px; font-weight:900;
+            letter-spacing:2px; padding:8px 26px; }}
+        QPushButton#playBtn:hover {{ background:{accent}; border-color:#FFFFFF; border-bottom-color:{edge}; }}
+        QPushButton#playBtn:pressed {{ background:{edge}; border-bottom-width:2px; padding-top:11px; }}
+        QPushButton#playBtn:disabled {{ background:#404044; color:#919196; border-color:#29292D; }}
+    """
+
+
+@lru_cache(maxsize=None)
+def icon(name: str) -> QIcon:
+    reference_icons = {
+        "windows": "6.jpg", "dungeons": "7.jpg",
+        "legends": "8.png", "news": "13.png", "settings": "12.png",
+        "dungeons2": "20.png",
+        "plus": "plus.png", "search": "search.png", "chevron-down": "chevron-down.png",
+        "edit": "edit.png", "folder": "folder.png", "trash": "trash.png",
+    }
+    if name == "creeper":
+        return QIcon(config.resource_path(os.path.join("assets", "icons", "launcher-creeper.png")))
+    if name == "cube":
+        return QIcon(config.resource_path(os.path.join("assets", "instance_icons", "grass_block.png")))
+    if name in reference_icons:
+        ref = config.resource_path(os.path.join("assets", "reference", reference_icons[name]))
+        if os.path.isfile(ref):
+            return QIcon(ref)
+    return QIcon(config.resource_path(os.path.join("assets", "icons", f"{name}.svg")))
+
+
+def instance_icon_dir() -> str:
+    return config.resource_path(os.path.join("assets", "instance_icons"))
+
+
+def list_instance_icons() -> list:
+    d = instance_icon_dir()
+    builtins = []
+    if os.path.isdir(d):
+        builtins = [os.path.splitext(f)[0] for f in os.listdir(d)
+                    if f.lower().endswith(".png") and
+                    (f.startswith("block_") or not f.startswith("ref_"))]
+    custom = []
+    if config.CUSTOM_ICONS_DIR.is_dir():
+        custom = [str(path) for path in config.CUSTOM_ICONS_DIR.glob("*.png")]
+    blocks = sorted((n for n in builtins if n.startswith("block_")), key=lambda n: int(n[6:]))
+    other = sorted(n for n in builtins if not n.startswith("block_"))
+    return blocks + other + sorted(custom, key=str.casefold)
+
+
+@lru_cache(maxsize=None)
+def instance_qicon(ref: str) -> QIcon:
+    """ref = nama ikon bawaan ('grass_block') atau path file gambar kustom."""
+    if ref and os.path.isfile(ref):
+        return QIcon(ref)
+    for ext in (".png", ".jpg"):
+        path = os.path.join(instance_icon_dir(), f"{ref or 'grass_block'}{ext}")
+        if os.path.isfile(path):
+            return QIcon(path)
+    return QIcon(config.resource_path(os.path.join("assets", "instance_icons", "grass_block.png")))
+
+
+STYLESHEET = f"""
+* {{ font-family: "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif; font-size: 14px; color: {TEXT}; }}
+QMainWindow, QDialog, QWidget#content, QStackedWidget {{ background: {BG}; }}
+QWidget {{ background: transparent; }}
+QDialog, QMessageBox {{ background: {BG}; }}
+
+QWidget#sidebar {{ background: {SIDEBAR}; border-right: 1px solid #333333; }}
+QWidget#sidebarBrand {{ background: #101010; border-bottom: 1px solid #303030; }}
+QLabel#brandTitle {{ font-size: 16px; font-weight: 900; letter-spacing: 0.4px; color: {TEXT}; }}
+QLabel#brandCaption {{ font-size: 9px; font-weight: 800; letter-spacing: 1.1px; color: {GREEN_LIGHT}; }}
+QPushButton#profileBtn {{ background: transparent; border: none; text-align: left; padding: 11px 13px;
+    font-size: 14px; border-bottom: 1px solid #303030; }}
+QPushButton#profileBtn:hover {{ background: #242424; }}
+QPushButton#sideBtn {{ background: transparent; border: none; border-left: 4px solid transparent;
+    text-align: left; padding: 8px 9px; margin: 2px 5px 2px 0; border-radius: 0; font-size: 13px; }}
+QPushButton#sideBtn:hover {{ background: #282828; }}
+QPushButton#sideBtn:checked {{ background: #292929; border-left: 4px solid {GREEN_LIGHT}; font-weight: 800; }}
+QLabel#version {{ color: {SUBTLE}; padding: 8px 14px; }}
+
+QLabel#brand {{ font-size: 14px; font-weight: 800; letter-spacing: 0.5px; color: {TEXT}; }}
+QLabel#h1 {{ font-size: 25px; font-weight: 800; }}
+QLabel#h2 {{ font-size: 18px; font-weight: 800; }}
+QLabel#subtle {{ color: {SUBTLE}; }}
+QLabel#pill {{ background: #3A3B3F; border-radius: 4px; padding: 3px 9px; color: {TEXT}; }}
+QLabel#newsTitle {{ font-size: 14px; font-weight: 800; letter-spacing: 0.2px; }}
+
+QPushButton#tab {{ background: transparent; border: none; border-bottom: 3px solid transparent;
+    padding: 8px 14px; color: {SUBTLE}; font-size: 15px; }}
+QPushButton#tab:hover {{ color: {TEXT}; }}
+QPushButton#tab:checked {{ color: {TEXT}; font-weight: 700; border-bottom: 3px solid {GREEN_LIGHT}; }}
+QPushButton#tab:disabled {{ color: #55565A; }}
+
+QPushButton {{ background: #373737; border: 1px solid #505050; border-radius: 2px; padding: 8px 16px; }}
+QPushButton:hover {{ background: #464646; }}
+QPushButton:pressed {{ background: #2F3033; }}
+QPushButton:disabled {{ color: #6A6B70; background: #2A2B2E; border-color: #333; }}
+QPushButton:checked {{ background: #4A4B50; }}
+QPushButton#primary {{ background: {GREEN}; border: 1px solid {GREEN_DARK}; border-bottom: 3px solid {GREEN_DARK}; border-radius: 0; font-weight: 800; }}
+QPushButton#primary:hover {{ background: {GREEN_LIGHT}; }}
+QPushButton#danger {{ background: #8A2A2A; border-color: #5E1B1B; }}
+QPushButton#danger:hover {{ background: #A33333; }}
+QPushButton#playBtn {{ background: {GREEN_LIGHT}; border: 2px solid {GREEN_DARK}; border-bottom: 5px solid {GREEN_DARK};
+    border-radius: 0; font-size: 22px; font-weight: 900; letter-spacing: 2px; padding: 8px 26px; }}
+QPushButton#playBtn:hover {{ background: #63B944; }}
+QPushButton#playBtn:disabled {{ background: #404044; color: #919196; border-color: #29292D; }}
+QPushButton#ghost {{ background: transparent; border: 1px solid #8A8B90; padding: 7px 14px; }}
+QPushButton#ghost:hover {{ background: #2F3033; }}
+
+QWidget#playBar {{ background: #171717; border-top: 1px solid #353535; border-bottom: 1px solid #111111; }}
+QWidget#card, QFrame#card {{ background: {CARD}; border: 1px solid #3B3B3B; border-radius: 0; }}
+QFrame#card:hover {{ background: {CARD_HOVER}; border-color: #686868; }}
+
+QLineEdit, QSpinBox, QComboBox, QPlainTextEdit, QTextBrowser, QTextEdit {{
+    background: #1B1B1B; border: 1px solid #464646; border-radius: 2px; padding: 6px 8px;
+    selection-background-color: {GREEN}; }}
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border: 1px solid {GREEN_LIGHT}; }}
+QComboBox::drop-down {{ border: none; width: 24px; }}
+QComboBox QAbstractItemView {{ background: #1E1F22; border: 1px solid #3A3B3F; selection-background-color: {GREEN}; }}
+QPlainTextEdit#log {{ font-family: Consolas, "DejaVu Sans Mono", monospace; font-size: 12px; }}
+
+QListWidget {{ background: #151618; border: 1px solid #2E2F33; border-radius: 4px; outline: none; }}
+QListWidget::item {{ padding: 8px; border-radius: 4px; }}
+QListWidget::item:selected {{ background: #2E3A2B; }}
+QListWidget::item:hover {{ background: #26272B; }}
+
+QCheckBox {{ spacing: 8px; }}
+QCheckBox::indicator {{ width: 16px; height: 16px; border: 1px solid #6A6B70; border-radius: 3px; background: #151618; }}
+QCheckBox::indicator:checked {{ background: {GREEN}; border-color: {GREEN_LIGHT}; }}
+
+QSlider::groove:horizontal {{ height: 4px; background: #3A3B3F; border-radius: 2px; }}
+QSlider::handle:horizontal {{ background: {GREEN_LIGHT}; width: 14px; margin: -6px 0; border-radius: 7px; }}
+QSlider::sub-page:horizontal {{ background: {GREEN}; border-radius: 2px; }}
+
+QProgressBar {{ background: #2A2B2E; border: none; border-radius: 3px; height: 10px; text-align: center; font-size: 10px; }}
+QProgressBar::chunk {{ background: {GREEN_LIGHT}; border-radius: 3px; }}
+
+QScrollArea {{ border: none; background: transparent; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; margin: 0; }}
+QScrollBar::handle:vertical {{ background: #4A4B50; border-radius: 5px; min-height: 30px; }}
+QScrollBar::handle:vertical:hover {{ background: #5A5B60; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
+QScrollBar:horizontal {{ background: transparent; height: 10px; }}
+QScrollBar::handle:horizontal {{ background: #4A4B50; border-radius: 5px; min-width: 30px; }}
+
+QTabWidget::pane {{ border: none; }}
+QTabBar::tab {{ background: transparent; padding: 8px 18px; color: {SUBTLE}; border-bottom: 3px solid transparent; }}
+QTabBar::tab:selected {{ color: {TEXT}; border-bottom: 3px solid {GREEN_LIGHT}; }}
+
+QMenu {{ background: #1E1F22; border: 1px solid #3A3B3F; padding: 4px; }}
+QMenu::item {{ padding: 8px 24px 8px 12px; border-radius: 3px; }}
+QMenu::item:selected {{ background: {GREEN}; }}
+QMenu::separator {{ height: 1px; background: #3A3B3F; margin: 4px 6px; }}
+QToolTip {{ background: #1E1F22; color: {TEXT}; border: 1px solid #3A3B3F; padding: 4px; }}
+"""

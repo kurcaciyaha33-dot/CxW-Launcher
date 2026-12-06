@@ -1,0 +1,657 @@
+{
+  "icon_size": 32,
+  "columns": 10,
+  "rows": 7,
+  "icons": [
+    {
+      "name": "block_01.png",
+      "source": "grid",
+      "source_row": 0,
+      "source_column": 0,
+      "x": 0,
+      "y": 0,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_02.png",
+      "source": "grid",
+      "source_row": 0,
+      "source_column": 1,
+      "x": 36,
+      "y": 0,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_03.png",
+      "source": "grid",
+      "source_row": 0,
+      "source_column": 2,
+      "x": 72,
+      "y": 0,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_04.png",
+      "source": "grid",
+      "source_row": 0,
+      "source_column": 3,
+      "x": 108,
+      "y": 0,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_05.png",
+      "source": "grid",
+      "source_row": 0,
+      "source_column": 4,
+      "x": 144,
+      "y": 0,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_06.png",
+      "source": "grid",
+      "source_row": 0,
+      "source_column": 5,
+      "x": 180,
+      "y": 0,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_07.png",
+      "source": "grid",
+      "source_row": 0,
+      "source_column": 6,
+      "x": 216,
+      "y": 0,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_08.png",
+      "source": "grid-fallback",
+      "source_row": 0,
+      "source_column": 7,
+      "x": 252,
+      "y": 0,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_09.png",
+      "source": "grid",
+      "source_row": 0,
+      "source_column": 8,
+      "x": 288,
+      "y": 0,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_10.png",
+      "source": "grid",
+      "source_row": 0,
+      "source_column": 9,
+      "x": 324,
+      "y": 0,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_11.png",
+      "source": "grid",
+      "source_row": 1,
+      "source_column": 0,
+      "x": 0,
+      "y": 36,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_12.png",
+      "source": "grid",
+      "source_row": 1,
+      "source_column": 1,
+      "x": 36,
+      "y": 36,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_13.png",
+      "source": "grid",
+      "source_row": 1,
+      "source_column": 2,
+      "x": 72,
+      "y": 36,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_14.png",
+      "source": "grid",
+      "source_row": 1,
+      "source_column": 3,
+      "x": 108,
+      "y": 36,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_15.png",
+      "source": "grid",
+      "source_row": 1,
+      "source_column": 4,
+      "x": 144,
+      "y": 36,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_16.png",
+      "source": "grid",
+      "source_row": 1,
+      "source_column": 5,
+      "x": 180,
+      "y": 36,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_17.png",
+      "source": "grid",
+      "source_row": 1,
+      "source_column": 6,
+      "x": 216,
+      "y": 36,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_18.png",
+      "source": "grid",
+      "source_row": 1,
+      "source_column": 7,
+      "x": 252,
+      "y": 36,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_19.png",
+      "source": "grid",
+      "source_row": 1,
+      "source_column": 8,
+      "x": 288,
+      "y": 36,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_20.png",
+      "source": "grid",
+      "source_row": 1,
+      "source_column": 9,
+      "x": 324,
+      "y": 36,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_21.png",
+      "source": "grid",
+      "source_row": 2,
+      "source_column": 0,
+      "x": 0,
+      "y": 72,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_22.png",
+      "source": "grid",
+      "source_row": 2,
+      "source_column": 1,
+      "x": 36,
+      "y": 72,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_23.png",
+      "source": "grid",
+      "source_row": 2,
+      "source_column": 2,
+      "x": 72,
+      "y": 72,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_24.png",
+      "source": "grid",
+      "source_row": 2,
+      "source_column": 3,
+      "x": 108,
+      "y": 72,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_25.png",
+      "source": "grid",
+      "source_row": 2,
+      "source_column": 4,
+      "x": 144,
+      "y": 72,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_26.png",
+      "source": "grid",
+      "source_row": 2,
+      "source_column": 5,
+      "x": 180,
+      "y": 72,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_27.png",
+      "source": "grid",
+      "source_row": 2,
+      "source_column": 6,
+      "x": 216,
+      "y": 72,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_28.png",
+      "source": "grid",
+      "source_row": 2,
+      "source_column": 7,
+      "x": 252,
+      "y": 72,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_29.png",
+      "source": "grid",
+      "source_row": 2,
+      "source_column": 8,
+      "x": 288,
+      "y": 72,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_30.png",
+      "source": "grid",
+      "source_row": 2,
+      "source_column": 9,
+      "x": 324,
+      "y": 72,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_31.png",
+      "source": "grid",
+      "source_row": 3,
+      "source_column": 0,
+      "x": 0,
+      "y": 108,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_32.png",
+      "source": "grid",
+      "source_row": 3,
+      "source_column": 1,
+      "x": 36,
+      "y": 108,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_33.png",
+      "source": "grid",
+      "source_row": 3,
+      "source_column": 2,
+      "x": 72,
+      "y": 108,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_34.png",
+      "source": "grid",
+      "source_row": 3,
+      "source_column": 3,
+      "x": 108,
+      "y": 108,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_35.png",
+      "source": "grid",
+      "source_row": 3,
+      "source_column": 4,
+      "x": 144,
+      "y": 108,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_36.png",
+      "source": "grid",
+      "source_row": 3,
+      "source_column": 5,
+      "x": 180,
+      "y": 108,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_37.png",
+      "source": "grid",
+      "source_row": 3,
+      "source_column": 6,
+      "x": 216,
+      "y": 108,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_38.png",
+      "source": "grid",
+      "source_row": 3,
+      "source_column": 7,
+      "x": 252,
+      "y": 108,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_39.png",
+      "source": "grid",
+      "source_row": 3,
+      "source_column": 8,
+      "x": 288,
+      "y": 108,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_40.png",
+      "source": "grid",
+      "source_row": 3,
+      "source_column": 9,
+      "x": 324,
+      "y": 108,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_41.png",
+      "source": "grid",
+      "source_row": 4,
+      "source_column": 0,
+      "x": 0,
+      "y": 144,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_42.png",
+      "source": "grid",
+      "source_row": 4,
+      "source_column": 1,
+      "x": 36,
+      "y": 144,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_43.png",
+      "source": "grid",
+      "source_row": 4,
+      "source_column": 2,
+      "x": 72,
+      "y": 144,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_44.png",
+      "source": "grid",
+      "source_row": 4,
+      "source_column": 3,
+      "x": 108,
+      "y": 144,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_45.png",
+      "source": "grid",
+      "source_row": 4,
+      "source_column": 4,
+      "x": 144,
+      "y": 144,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_46.png",
+      "source": "grid",
+      "source_row": 4,
+      "source_column": 5,
+      "x": 180,
+      "y": 144,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_47.png",
+      "source": "grid",
+      "source_row": 4,
+      "source_column": 6,
+      "x": 216,
+      "y": 144,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_48.png",
+      "source": "grid",
+      "source_row": 4,
+      "source_column": 7,
+      "x": 252,
+      "y": 144,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_49.png",
+      "source": "grid",
+      "source_row": 4,
+      "source_column": 8,
+      "x": 288,
+      "y": 144,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_50.png",
+      "source": "grid",
+      "source_row": 4,
+      "source_column": 9,
+      "x": 324,
+      "y": 144,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_51.png",
+      "source": "grid",
+      "source_row": 5,
+      "source_column": 0,
+      "x": 0,
+      "y": 180,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_52.png",
+      "source": "grid",
+      "source_row": 5,
+      "source_column": 1,
+      "x": 36,
+      "y": 180,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_53.png",
+      "source": "grid",
+      "source_row": 5,
+      "source_column": 2,
+      "x": 72,
+      "y": 180,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_54.png",
+      "source": "grid",
+      "source_row": 5,
+      "source_column": 3,
+      "x": 108,
+      "y": 180,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_55.png",
+      "source": "grid",
+      "source_row": 5,
+      "source_column": 4,
+      "x": 144,
+      "y": 180,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_56.png",
+      "source": "grid",
+      "source_row": 5,
+      "source_column": 5,
+      "x": 180,
+      "y": 180,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_57.png",
+      "source": "grid",
+      "source_row": 5,
+      "source_column": 6,
+      "x": 216,
+      "y": 180,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_58.png",
+      "source": "grid",
+      "source_row": 5,
+      "source_column": 7,
+      "x": 252,
+      "y": 180,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_59.png",
+      "source": "grid",
+      "source_row": 5,
+      "source_column": 8,
+      "x": 288,
+      "y": 180,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_60.png",
+      "source": "grid",
+      "source_row": 5,
+      "source_column": 9,
+      "x": 324,
+      "y": 180,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_61.png",
+      "source": "column",
+      "source_row": 0,
+      "source_column": 0,
+      "x": 0,
+      "y": 216,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_62.png",
+      "source": "column",
+      "source_row": 1,
+      "source_column": 0,
+      "x": 36,
+      "y": 216,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_63.png",
+      "source": "column",
+      "source_row": 2,
+      "source_column": 0,
+      "x": 72,
+      "y": 216,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_64.png",
+      "source": "column",
+      "source_row": 3,
+      "source_column": 0,
+      "x": 108,
+      "y": 216,
+      "width": 32,
+      "height": 32
+    },
+    {
+      "name": "block_65.png",
+      "source": "column",
+      "source_row": 4,
+      "source_column": 0,
+      "x": 144,
+      "y": 216,
+      "width": 32,
+      "height": 32
+    }
+  ]
+}

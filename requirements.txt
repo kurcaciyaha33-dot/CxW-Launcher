@@ -1,0 +1,6 @@
+PyQt6>=6.6
+PyQt6-WebEngine>=6.6
+minecraft-launcher-lib>=8.0
+requests>=2.31
+numpy>=1.26
+# Pillow>=10   # hanya untuk tools/generate_assets.py (membuat ulang ikon)
