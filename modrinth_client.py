@@ -11,6 +11,22 @@ API = config.MODRINTH_API
 HEADERS = {"User-Agent": config.USER_AGENT}
 SORT_OPTIONS = {"Relevance": "relevance", "Downloads": "downloads", "Follows": "follows",
                 "Newest": "newest", "Recently updated": "updated"}
+PROJECT_TYPES = {
+    "Mods": "mod",
+    "Modpacks": "modpack",
+    "Resource Packs": "resourcepack",
+    "Data Packs": "datapack",
+    "Shaders": "shader",
+}
+MOD_CATEGORIES = [
+    ("Adventure", "adventure"), ("Cursed", "cursed"), ("Decoration", "decoration"),
+    ("Economy", "economy"), ("Equipment", "equipment"), ("Food", "food"),
+    ("Game Mechanics", "game-mechanics"), ("Library", "library"), ("Magic", "magic"),
+    ("Management", "management"), ("Minigame", "minigame"), ("Mobs", "mobs"),
+    ("Optimization", "optimization"), ("Social", "social"), ("Storage", "storage"),
+    ("Technology", "technology"), ("Transportation", "transportation"),
+    ("Utility", "utility"), ("Worldgen", "worldgen"),
+]
 
 
 def _get(path: str, params: dict = None):
@@ -30,6 +46,22 @@ def get_mod_categories() -> list:
     return [c for c in _get("/tag/category") if c.get("project_type") == "mod"]
 
 
+def get_categories(project_type: str) -> list:
+    """Return Modrinth's category slugs for the selected project type."""
+    return [c for c in _get("/tag/category") if c.get("project_type") == project_type]
+
+
+def search_projects(query: str, mc_version: str, loader: str, project_type: str, categories=None,
+                    sort: str = "relevance", offset: int = 0, limit: int = 20) -> dict:
+    facets = [[f"project_type:{project_type}"], [f"versions:{mc_version}"]]
+    if project_type == "mod":
+        facets.append([f"categories:{value}" for value in loader_group(loader)])
+    for category in categories or []:
+        facets.append([f"categories:{category}"])
+    return _get("/search", {"query": query, "facets": json.dumps(facets), "index": sort,
+                            "offset": offset, "limit": limit})
+
+
 def search_mods(query: str, mc_version: str, loader: str, categories=None,
                 sort: str = "relevance", offset: int = 0, limit: int = 20) -> dict:
     facets = [["project_type:mod"], [f"versions:{mc_version}"],
@@ -40,10 +72,12 @@ def search_mods(query: str, mc_version: str, loader: str, categories=None,
                             "offset": offset, "limit": limit})
 
 
-def get_compatible_version(project_id: str, mc_version: str, loader: str):
-    """Versi mod terbaru yang cocok dengan versi Minecraft + loader (utamakan 'release')."""
-    versions = _get(f"/project/{project_id}/version", {
-        "loaders": json.dumps(loader_group(loader)), "game_versions": json.dumps([mc_version])})
+def get_compatible_version(project_id: str, mc_version: str, loader: str, project_type: str = "mod"):
+    """Return the newest compatible project version, preferring stable releases."""
+    params = {"game_versions": json.dumps([mc_version])}
+    if project_type == "mod":
+        params["loaders"] = json.dumps(loader_group(loader))
+    versions = _get(f"/project/{project_id}/version", params)
     if not versions:
         return None
     ranked = sorted(versions, key=lambda v: ({"release": 0, "beta": 1, "alpha": 2}.get(v["version_type"], 3)))

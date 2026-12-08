@@ -6,8 +6,8 @@ import tempfile
 from pathlib import Path
 
 APP_NAME = "CxW Launcher"
-APP_SUBTITLE = "MINECRAFT LAUNCHER"
-APP_VERSION = "2.22.1.0"
+APP_SUBTITLE = "CXW LAUNCHER"
+APP_VERSION = "2.23.4.1"
 LAUNCHER_ID = "CxWLauncher"
 USER_AGENT = f"{LAUNCHER_ID}/{APP_VERSION} (python-minecraft-launcher)"
 
@@ -35,7 +35,7 @@ MOJANG_CONTENT = "https://launchercontent.mojang.com/v2/"
 MODRINTH_API = "https://api.modrinth.com/v2"
 
 MOJANG_RED = "#EF323D"
-SIDEBAR_BG = "#121316"
+SIDEBAR_BG = "#121212"
 
 LOADERS = ["Vanilla", "Fabric", "Quilt", "Forge", "NeoForge", "OptiFine"]
 MOD_LOADERS = {"fabric", "quilt", "forge", "neoforge"}   # loader yang mendukung tab Mods
@@ -46,6 +46,7 @@ DEFAULT_SETTINGS = {
     "keep_launcher_open": True,
     "auto_download_java": True,
     "last_instance": "",
+    "rust_edition_executable": "",
 }
 
 

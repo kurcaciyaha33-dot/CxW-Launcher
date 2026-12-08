@@ -18,7 +18,9 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
   ca-certificates dpkg-dev python3 python3-pip python3-pyqt6 \
-  python3-pyqt6.qtsvg python3-pyqt6.qtwebengine python3-numpy python3-requests
+  python3-pyqt6.qtsvg python3-pyqt6.qtwebengine python3-numpy python3-requests \
+  libgl1 libegl1 libxkbcommon0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 \
+  libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0
 
 version="$(python3 -c 'import config; print(config.APP_VERSION)')"
 stage="/tmp/cxw-launcher-i386"
@@ -36,8 +38,12 @@ python3 -m pip install --break-system-packages --no-deps \
 
 cat > "$stage/usr/bin/cxwlauncher" <<'LAUNCHER'
 #!/bin/sh
+set -u
 export PYTHONPATH="/usr/share/cxw-launcher/vendor${PYTHONPATH:+:$PYTHONPATH}"
-exec /usr/bin/python3 /usr/share/cxw-launcher/main.py "$@"
+LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/cxw-launcher"
+mkdir -p "$LOG_DIR"
+cd /usr/share/cxw-launcher
+exec /usr/bin/python3 /usr/share/cxw-launcher/main.py "$@" >>"$LOG_DIR/launcher.log" 2>&1
 LAUNCHER
 chmod 0755 "$stage/usr/bin/cxwlauncher"
 install -m 0644 assets/app_icon.png "$stage/usr/share/icons/hicolor/256x256/apps/cxwlauncher.png"
@@ -48,7 +54,7 @@ Version: ${version}
 Section: games
 Priority: optional
 Architecture: i386
-Depends: python3 (>= 3.11), python3-pyqt6, python3-pyqt6.qtsvg, python3-pyqt6.qtwebengine, python3-numpy, python3-requests
+Depends: python3 (>= 3.11), python3-pyqt6, python3-pyqt6.qtsvg, python3-pyqt6.qtwebengine, python3-numpy, python3-requests, libgl1, libegl1, libxkbcommon0, libxcb-cursor0, libxcb-icccm4, libxcb-keysyms1, libxcb-shape0, libxcb-xinerama0, libxcb-xkb1, libxkbcommon-x11-0
 Maintainer: CoCo X Who? <cocoxwho@gmail.com>
 Description: CxW Launcher for 32-bit Intel Linux
  A Minecraft-inspired launcher for Java Edition and other game editions.

@@ -6,12 +6,12 @@ from PyQt6.QtGui import QIcon
 
 import config
 
-BG = "#202020"
-SIDEBAR = "#141414"
-CARD = "#292929"
-CARD_HOVER = "#343434"
-TEXT = "#F2F2F2"
-SUBTLE = "#A8A8A8"
+BG = "#121212"
+SIDEBAR = "#302E2F"
+CARD = "#232323"
+CARD_HOVER = "#2B2B2B"
+TEXT = "#FFFFFF"
+SUBTLE = "#A0A0A0"
 GREEN = "#3C8527"
 GREEN_LIGHT = "#52A535"
 GREEN_DARK = "#1D4D13"
@@ -22,25 +22,21 @@ BLUE_DARK = "#124B78"
 RED = config.MOJANG_RED
 
 
-def play_button_style(accent: str = GREEN_LIGHT, edge: str = GREEN_DARK) -> str:
+def play_button_style(accent: str = GREEN, edge: str = GREEN_DARK) -> str:
+    hover = {GREEN: GREEN_LIGHT, GREEN_LIGHT: "#63B944", GOLD: "#E7BC40", BLUE: "#4DA4E8"}.get(accent, accent)
     return f"""
-        QPushButton#playBtn {{ background:{accent}; color:#FFFFFF; border:2px solid {edge};
-            border-bottom:5px solid {edge}; border-radius:0; font-size:22px; font-weight:900;
-            letter-spacing:2px; padding:8px 26px; }}
-        QPushButton#playBtn:hover {{ background:{accent}; border-color:#FFFFFF; border-bottom-color:{edge}; }}
-        QPushButton#playBtn:pressed {{ background:{edge}; border-bottom-width:2px; padding-top:11px; }}
-        QPushButton#playBtn:disabled {{ background:#404044; color:#919196; border-color:#29292D; }}
+        QPushButton#playBtn {{ background:{accent}; color:#FFFFFF; border:1px solid {edge};
+            border-radius:4px; font-size:16px; font-weight:800; padding:6px 18px; }}
+        QPushButton#playBtn:hover {{ background:{hover}; border-color:{hover}; }}
+        QPushButton#playBtn:pressed {{ background:{edge}; }}
+        QPushButton#playBtn:disabled {{ background:#404044; color:#919196; border-color:#404044; }}
     """
 
 
 @lru_cache(maxsize=None)
 def icon(name: str) -> QIcon:
     reference_icons = {
-        "windows": "6.jpg", "dungeons": "7.jpg",
-        "legends": "8.png", "news": "13.png", "settings": "12.png",
-        "dungeons2": "20.png",
-        "plus": "plus.png", "search": "search.png", "chevron-down": "chevron-down.png",
-        "edit": "edit.png", "folder": "folder.png", "trash": "trash.png",
+        "windows": "6.jpg", "dungeons": "7.jpg", "legends": "8.png", "dungeons2": "20.png",
     }
     if name == "creeper":
         return QIcon(config.resource_path(os.path.join("assets", "icons", "launcher-creeper.png")))
@@ -85,27 +81,25 @@ def instance_qicon(ref: str) -> QIcon:
 
 
 STYLESHEET = f"""
-* {{ font-family: "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif; font-size: 14px; color: {TEXT}; }}
+* {{ font-family: "Inter", "SF Pro Display", "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif; font-size: 14px; color: {TEXT}; }}
 QMainWindow, QDialog, QWidget#content, QStackedWidget {{ background: {BG}; }}
 QWidget {{ background: transparent; }}
 QDialog, QMessageBox {{ background: {BG}; }}
 
-QWidget#sidebar {{ background: {SIDEBAR}; border-right: 1px solid #333333; }}
-QWidget#sidebarBrand {{ background: #101010; border-bottom: 1px solid #303030; }}
-QLabel#brandTitle {{ font-size: 16px; font-weight: 900; letter-spacing: 0.4px; color: {TEXT}; }}
-QLabel#brandCaption {{ font-size: 9px; font-weight: 800; letter-spacing: 1.1px; color: {GREEN_LIGHT}; }}
-QPushButton#profileBtn {{ background: transparent; border: none; text-align: left; padding: 11px 13px;
-    font-size: 14px; border-bottom: 1px solid #303030; }}
-QPushButton#profileBtn:hover {{ background: #242424; }}
-QPushButton#sideBtn {{ background: transparent; border: none; border-left: 4px solid transparent;
-    text-align: left; padding: 8px 9px; margin: 2px 5px 2px 0; border-radius: 0; font-size: 13px; }}
-QPushButton#sideBtn:hover {{ background: #282828; }}
-QPushButton#sideBtn:checked {{ background: #292929; border-left: 4px solid {GREEN_LIGHT}; font-weight: 800; }}
-QLabel#version {{ color: {SUBTLE}; padding: 8px 14px; }}
+QWidget#sidebar {{ background: {SIDEBAR}; border-right: 1px solid #090909; }}
+QPushButton#profileBtn {{ background: {SIDEBAR}; border: 1px solid #090909; text-align: left; padding: 8px 10px;
+    font-size: 13px; }}
+QPushButton#profileBtn:hover {{ background: #3A3839; }}
+QPushButton#sideBtn {{ background: #343233; border: 1px solid #090909; border-left: 4px solid transparent;
+    text-align: left; padding: 7px 7px; margin: 0; border-radius: 0; font-size: 12px; font-weight: 700; }}
+QPushButton#sideBtn:hover {{ background: #3A3839; }}
+QPushButton#sideBtn:checked {{ background: #3A3839; border-left: 4px solid #FFFFFF; font-weight: 800; }}
+QLabel#version {{ color: {SUBTLE}; background: {SIDEBAR}; padding: 3px 8px; font-size: 11px; border-top: 1px solid #090909; }}
 
 QLabel#brand {{ font-size: 14px; font-weight: 800; letter-spacing: 0.5px; color: {TEXT}; }}
-QLabel#h1 {{ font-size: 25px; font-weight: 800; }}
-QLabel#h2 {{ font-size: 18px; font-weight: 800; }}
+QLabel#h1 {{ font-family: "Minecraft Ten", "Monocraft", "Inter", sans-serif; font-size: 28px; font-weight: 800; }}
+QLabel#h2 {{ font-family: "Minecraft Ten", "Monocraft", "Inter", sans-serif; font-size: 20px; font-weight: 700; }}
+QLabel#bannerTitle {{ font-family: "Minecraft Ten", "Monocraft", "Inter", sans-serif; font-size: 23px; font-weight: 800; color: #FFFFFF; }}
 QLabel#subtle {{ color: {SUBTLE}; }}
 QLabel#pill {{ background: #3A3B3F; border-radius: 4px; padding: 3px 9px; color: {TEXT}; }}
 QLabel#newsTitle {{ font-size: 14px; font-weight: 800; letter-spacing: 0.2px; }}
@@ -116,24 +110,26 @@ QPushButton#tab:hover {{ color: {TEXT}; }}
 QPushButton#tab:checked {{ color: {TEXT}; font-weight: 700; border-bottom: 3px solid {GREEN_LIGHT}; }}
 QPushButton#tab:disabled {{ color: #55565A; }}
 
-QPushButton {{ background: #373737; border: 1px solid #505050; border-radius: 2px; padding: 8px 16px; }}
-QPushButton:hover {{ background: #464646; }}
+QPushButton {{ background: #232323; border: 1px solid #505050; border-radius: 4px; padding: 8px 16px; }}
+QPushButton:hover {{ background: #303030; }}
 QPushButton:pressed {{ background: #2F3033; }}
 QPushButton:disabled {{ color: #6A6B70; background: #2A2B2E; border-color: #333; }}
 QPushButton:checked {{ background: #4A4B50; }}
-QPushButton#primary {{ background: {GREEN}; border: 1px solid {GREEN_DARK}; border-bottom: 3px solid {GREEN_DARK}; border-radius: 0; font-weight: 800; }}
+QPushButton#primary {{ background: {GREEN}; border: 1px solid {GREEN}; border-radius: 4px; font-weight: 700; }}
 QPushButton#primary:hover {{ background: {GREEN_LIGHT}; }}
 QPushButton#danger {{ background: #8A2A2A; border-color: #5E1B1B; }}
 QPushButton#danger:hover {{ background: #A33333; }}
-QPushButton#playBtn {{ background: {GREEN_LIGHT}; border: 2px solid {GREEN_DARK}; border-bottom: 5px solid {GREEN_DARK};
-    border-radius: 0; font-size: 22px; font-weight: 900; letter-spacing: 2px; padding: 8px 26px; }}
-QPushButton#playBtn:hover {{ background: #63B944; }}
-QPushButton#playBtn:disabled {{ background: #404044; color: #919196; border-color: #29292D; }}
+QPushButton#playBtn {{ background: {GREEN}; border: 1px solid {GREEN_DARK}; border-radius: 4px;
+    font-size: 16px; font-weight: 800; padding: 6px 18px; }}
+QPushButton#playBtn:hover {{ background: {GREEN_LIGHT}; }}
+QPushButton#playBtn:disabled {{ background: #404044; color: #919196; border-color: #404044; }}
 QPushButton#ghost {{ background: transparent; border: 1px solid #8A8B90; padding: 7px 14px; }}
 QPushButton#ghost:hover {{ background: #2F3033; }}
 
-QWidget#playBar {{ background: #171717; border-top: 1px solid #353535; border-bottom: 1px solid #111111; }}
-QWidget#card, QFrame#card {{ background: {CARD}; border: 1px solid #3B3B3B; border-radius: 0; }}
+QWidget#playBar {{ background: #121212; border-top: 1px solid #353535; }}
+QFrame#heroPromo {{ background: #171717; border: 1px solid #090909; }}
+QLabel#promoEyebrow {{ color: {SUBTLE}; font-size: 11px; font-weight: 800; letter-spacing: 1px; }}
+QWidget#card, QFrame#card {{ background: {CARD}; border: 1px solid #3B3B3B; border-radius: 4px; }}
 QFrame#card:hover {{ background: {CARD_HOVER}; border-color: #686868; }}
 
 QLineEdit, QSpinBox, QComboBox, QPlainTextEdit, QTextBrowser, QTextEdit {{
@@ -172,6 +168,10 @@ QTabWidget::pane {{ border: none; }}
 QTabBar::tab {{ background: transparent; padding: 8px 18px; color: {SUBTLE}; border-bottom: 3px solid transparent; }}
 QTabBar::tab:selected {{ color: {TEXT}; border-bottom: 3px solid {GREEN_LIGHT}; }}
 
+QPushButton#libraryTab {{ background: transparent; border: 1px solid transparent; padding: 8px 12px; }}
+QPushButton#libraryTab:hover {{ background: #232323; }}
+QPushButton#libraryTab:checked {{ background: #232323; border-color: {GREEN}; }}
+QStatusBar {{ background: #121212; border-top: 1px solid #303030; }}
 QMenu {{ background: #1E1F22; border: 1px solid #3A3B3F; padding: 4px; }}
 QMenu::item {{ padding: 8px 24px 8px 12px; border-radius: 3px; }}
 QMenu::item:selected {{ background: {GREEN}; }}

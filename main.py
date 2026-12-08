@@ -3,17 +3,15 @@ import html
 import json
 import os
 import re
-import shutil
 import sys
 import subprocess
 import time
-import zipfile
 from datetime import datetime
 from pathlib import Path
 
 from PyQt6 import QtSvg  # noqa: F401  (agar plugin SVG ikut ter-bundle PyInstaller)
 from PyQt6.QtCore import QObject, QRunnable, QSize, Qt, QThread, QThreadPool, QTimer, QUrl, pyqtSignal
-from PyQt6.QtGui import QColor, QDesktopServices, QFont, QIcon, QImage, QLinearGradient, QPainter, QPixmap
+from PyQt6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QImage, QLinearGradient, QPainter, QPixmap
 from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,
                              QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                              QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox,
@@ -21,15 +19,11 @@ from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, Q
                              QSlider, QStackedWidget, QTabWidget, QTextBrowser, QToolButton,
                              QVBoxLayout, QWidget)
 
-try:
-    from PyQt6.QtWebEngineWidgets import QWebEngineView
-except ImportError:  # source builds without the optional browser module can still open the trailer externally
-    QWebEngineView = None
-
 import config
 import launcher_auth
 import launcher_core
 import modrinth_client
+import update_service
 import skin_viewer_3d
 import ui_styles
 from skin_viewer_3d import SkinPanel
@@ -144,33 +138,6 @@ def entry_image(e: dict):
         img = e.get(key)
         if isinstance(img, dict) and img.get("url"):
             return launcher_core.mojang_url(img["url"])
-    return None
-
-
-def _iter_strings(obj, key=""):
-    if isinstance(obj, dict):
-        for k, v in obj.items():
-            yield from _iter_strings(v, str(k))
-    elif isinstance(obj, list):
-        for v in obj:
-            yield from _iter_strings(v, key)
-    elif isinstance(obj, str):
-        yield key, obj
-
-
-def find_hero(content: dict, edition: str):
-    """Cari gambar hero dari games.json (struktur dibaca defensif), fallback ke gambar berita."""
-    want = {"java": ("java",), "bedrock": ("bedrock", "windows"), "home": ("java",)}[edition]
-    for g in entries_of(content.get("games")):
-        if any(w in str(g).lower() for w in want):
-            imgs = [(k, v) for k, v in _iter_strings(g)
-                    if re.search(r"\.(png|jpe?g|webp)(\?|$)", v, re.I)]
-            imgs.sort(key=lambda kv: 0 if re.search(r"hero|background|play|banner", kv[0], re.I) else 1)
-            if imgs:
-                return launcher_core.mojang_url(imgs[0][1])
-    for e in filter_news(entries_of(content.get("news")), edition):
-        if entry_image(e):
-            return entry_image(e)
     return None
 
 
@@ -352,12 +319,54 @@ class Ctx(QObject):
 
 
 # =============================================================== widget bersama
+HOME_BANNER_SLIDES = [
+    ("Minecraft: Java Edition", "wallp/java.png"),
+    ("Minecraft: Rust Edition", "wallp/rust.png"),
+    ("Minecraft for Windows", "wallp/bedrock.png"),
+    ("Minecraft Dungeons II", "wallp/dungeons2.png"),
+    ("Minecraft Dungeons", "wallp/dungeons.png"),
+    ("Minecraft Legends", "wallp/legends.png"),
+]
+EDITION_BANNERS = {"java": "wallp/java.png", "bedrock": "wallp/bedrock.png",
+                    "rust": "wallp/rust.png", "dungeons2": "wallp/dungeons2.png",
+                   "dungeons": "wallp/dungeons.png", "legends": "wallp/legends.png"}
+
+
 class HeroBanner(QWidget):
-    def __init__(self, title="MINECRAFT", height=340):
+    def __init__(self, title="MINECRAFT", height=340, slides=None):
         super().__init__()
         self.pix, self.title = None, title
+        self.slides = [(label, QPixmap(config.resource_path(path))) for label, path in (slides or [])]
+        self.slide_index = 0
         self.setFixedHeight(height)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        if self.slides:
+            controls = QGridLayout(self); controls.setContentsMargins(18, 0, 18, 14)
+            self.caption = QLabel(title); self.caption.setObjectName("bannerTitle")
+            self.caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.previous = QToolButton(); self.previous.setIcon(icon("arrow-left")); self.previous.setToolTip("Banner sebelumnya")
+            self.next = QToolButton(); self.next.setIcon(icon("arrow-right")); self.next.setToolTip("Banner berikutnya")
+            for button in (self.previous, self.next):
+                button.setFixedSize(44, 44); button.setCursor(Qt.CursorShape.PointingHandCursor)
+                button.setStyleSheet("QToolButton{background:rgba(18,18,18,210);border:1px solid rgba(255,255,255,150);border-radius:4px;padding:10px;}"
+                                     "QToolButton:hover{background:#3C8527;}")
+            self.previous.clicked.connect(lambda: self._step(-1))
+            self.next.clicked.connect(lambda: self._step(1))
+            controls.addWidget(self.previous, 0, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom)
+            controls.addWidget(self.caption, 0, 0, Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignBottom)
+            controls.addWidget(self.next, 0, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
+            self._show_slide()
+
+    def _show_slide(self):
+        if self.slides:
+            self.title, self.pix = self.slides[self.slide_index]
+            self.caption.setText(self.title)
+            self.update()
+
+    def _step(self, direction):
+        if self.slides:
+            self.slide_index = (self.slide_index + direction) % len(self.slides)
+            self._show_slide()
 
     def set_pixmap(self, pm):
         self.pix = pm
@@ -371,6 +380,9 @@ class HeroBanner(QWidget):
         p.fillRect(r, g)
         if self.pix:
             p.drawPixmap(0, 0, cover_pixmap(self.pix, r.width(), r.height()))
+            shade = QLinearGradient(0, r.height() * 0.48, 0, r.height())
+            shade.setColorAt(0, QColor(0, 0, 0, 0)); shade.setColorAt(1, QColor(0, 0, 0, 190))
+            p.fillRect(r, shade)
         else:
             f = QFont(self.font()); f.setPixelSize(56); f.setBold(True); f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 6)
             p.setFont(f); p.setPen(QColor(255, 255, 255, 230))
@@ -432,87 +444,27 @@ class NewsFeed(QWidget):
         return card
 
 
-class FeaturedVideoCard(QFrame):
-    """Clickable Minecraft-style trailer card with an in-launcher player and fallback."""
-    DEFAULT_VIDEO_ID = "MmB9b5njVbA"
-
-    def __init__(self, video_id=None, title="Minecraft Trailer", detail="Watch a preview before playing."):
-        super().__init__()
-        self.video_id = video_id or self.DEFAULT_VIDEO_ID
-        self.video_url = f"https://www.youtube.com/watch?v={self.video_id}"
-        thumbnail_url = f"https://img.youtube.com/vi/{self.video_id}/hqdefault.jpg"
-        self.setObjectName("card")
-        row = QHBoxLayout(self); row.setContentsMargins(12, 12, 18, 12); row.setSpacing(18)
-        poster = QWidget(); poster.setFixedSize(360, 203)
-        overlay = QGridLayout(poster); overlay.setContentsMargins(0, 0, 0, 0)
-        self.image = QLabel(); self.image.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.image.setStyleSheet("background:#101010;border:1px solid #4A4B50;")
-        overlay.addWidget(self.image, 0, 0)
-        watch = QPushButton(); watch.setIcon(icon("play")); watch.setIconSize(QSize(30, 30)); watch.setFixedSize(64, 52)
-        watch.setStyleSheet("QPushButton{background:rgba(0,0,0,190);border:2px solid white;"
-                            "font-size:24px;font-weight:800;} QPushButton:hover{background:#3C8527;}")
-        watch.clicked.connect(self._open)
-        overlay.addWidget(watch, 0, 0, Qt.AlignmentFlag.AlignCenter)
-        row.addWidget(poster)
-        copy = QVBoxLayout(); copy.setSpacing(8)
-        eyebrow = QLabel("FEATURED VIDEO"); eyebrow.setObjectName("pill")
-        title_label = QLabel(title); title_label.setObjectName("h2")
-        detail_label = QLabel(detail)
-        detail_label.setObjectName("subtle"); detail_label.setWordWrap(True)
-        play = QPushButton("▶  PLAY PREVIEW"); play.setObjectName("primary")
-        play.setFixedWidth(190); play.clicked.connect(self._open)
-        copy.addWidget(eyebrow, 0, Qt.AlignmentFlag.AlignLeft)
-        copy.addWidget(title_label); copy.addWidget(detail_label); copy.addStretch(1)
-        copy.addWidget(play, 0, Qt.AlignmentFlag.AlignLeft)
-        row.addLayout(copy, 1)
-        source = QPixmap(config.resource_path(os.path.join("assets", "banners", "home-reference.png")))
-        fallback = source.copy(257, 158, 990, 547) if not source.isNull() else QPixmap()
-        if not fallback.isNull():
-            self.image.setPixmap(cover_pixmap(fallback, 360, 203))
-        load_pixmap_async(thumbnail_url,
-                          lambda pm: self.image.setPixmap(cover_pixmap(pm, 360, 203)))
-
-    def _open(self):
-        if QWebEngineView is None:
-            QDesktopServices.openUrl(QUrl(self.video_url))
-            return
-        VideoDialog(self.window(), self.video_id).exec()
-
-
-class VideoDialog(QDialog):
-    def __init__(self, parent=None, video_id=FeaturedVideoCard.DEFAULT_VIDEO_ID):
-        super().__init__(parent)
-        self.setWindowTitle("Minecraft video preview")
-        self.resize(1120, 700)
-        root = QVBoxLayout(self); root.setContentsMargins(10, 10, 10, 10); root.setSpacing(8)
-        row = QHBoxLayout()
-        title = QLabel("MINECRAFT VIDEO PREVIEW"); title.setObjectName("h2")
-        fallback = QPushButton("Open in browser  ↗")
-        fallback.clicked.connect(lambda: QDesktopServices.openUrl(
-            QUrl(f"https://www.youtube.com/watch?v={video_id}")))
-        close = QPushButton("Close"); close.clicked.connect(self.accept)
-        row.addWidget(title); row.addStretch(1); row.addWidget(fallback); row.addWidget(close)
-        self.player = QWebEngineView()
-        self.player.setMinimumSize(640, 360)
-        self.player.setUrl(QUrl(f"https://www.youtube-nocookie.com/embed/{video_id}?autoplay=1&rel=0&playsinline=1"))
-        self.finished.connect(lambda _result: self.player.setUrl(QUrl("about:blank")))
-        root.addLayout(row); root.addWidget(self.player, 1)
-
-    def closeEvent(self, event):
-        self.player.setUrl(QUrl("about:blank"))
-        super().closeEvent(event)
-
-
 def scroll_wrap(widget) -> QScrollArea:
     sa = QScrollArea(); sa.setWidgetResizable(True); sa.setWidget(widget)
     sa.setFrameShape(QFrame.Shape.NoFrame)
     return sa
 
 
-class EditionPage(QWidget):
-    """Header 'MINECRAFT LAUNCHER' + baris tab + stack konten."""
+def launcher_hero_height():
+    app = QApplication.instance()
+    screen = app.primaryScreen() if app else None
+    if not screen:
+        return 520
+    geometry = screen.availableGeometry()
+    height = int(geometry.height() * 0.60)
+    width = int((geometry.width() - 180 - 360) / 2.2)
+    return max(420, min(640, height, width))
 
-    def __init__(self, title="MINECRAFT LAUNCHER", accent=ui_styles.GREEN_LIGHT):
+
+class EditionPage(QWidget):
+    """CxW Launcher heading, edition tabs, and content stack."""
+
+    def __init__(self, title=config.APP_NAME.upper(), accent=ui_styles.GREEN_LIGHT):
         super().__init__()
         self.accent = accent
         self.setObjectName("content")
@@ -520,7 +472,7 @@ class EditionPage(QWidget):
         self.group = QButtonGroup(self); self.group.setExclusive(True)
         self.stack = QStackedWidget()
         root = QVBoxLayout(self); root.setContentsMargins(0, 0, 0, 0); root.setSpacing(0)
-        head = QWidget(); hv = QVBoxLayout(head); hv.setContentsMargins(28, 15, 28, 0); hv.setSpacing(5)
+        head = QWidget(); hv = QVBoxLayout(head); hv.setContentsMargins(20, 15, 20, 0); hv.setSpacing(5)
         brand = QLabel(title); brand.setObjectName("brand")
         brand.setStyleSheet(f"color:{accent};")
         self.tabbar = QHBoxLayout(); self.tabbar.setSpacing(6)
@@ -836,16 +788,32 @@ def describe(inst):
 class PlayTab(QWidget):
     """Hero banner + bar Play + berita. edition: 'java' | 'home'."""
 
-    def __init__(self, ctx, edition="java", extra_notice="", accent=ui_styles.GREEN_LIGHT,
+    def __init__(self, ctx, edition="java", extra_notice="", accent=ui_styles.GREEN,
                  accent_edge=ui_styles.GREEN_DARK):
         super().__init__()
         self.ctx, self.edition = ctx, edition
         inner = QWidget(); v = QVBoxLayout(inner); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(0)
-        self.hero = HeroBanner("MINECRAFT", 500 if edition == "home" else 410)
         if edition == "home":
-            source = QPixmap(config.resource_path(os.path.join("assets", "banners", "home-reference.png")))
-            self.hero.set_pixmap(source.copy(257, 158, 990, 547))
-        v.addWidget(self.hero)
+            self.hero = HeroBanner("MINECRAFT", launcher_hero_height(), HOME_BANNER_SLIDES)
+        else:
+            self.hero = HeroBanner("MINECRAFT", launcher_hero_height())
+            banner = EDITION_BANNERS.get(edition, EDITION_BANNERS["java"])
+            self.hero.set_pixmap(QPixmap(config.resource_path(banner)))
+        showcase = QWidget(); showcase_row = QHBoxLayout(showcase)
+        showcase_row.setContentsMargins(0, 0, 0, 0); showcase_row.setSpacing(0)
+        showcase_row.addWidget(self.hero, 1)
+        if edition == "java":
+            promo = QFrame(); promo.setObjectName("heroPromo"); promo.setFixedWidth(360)
+            pv = QVBoxLayout(promo); pv.setContentsMargins(28, 26, 28, 24); pv.setSpacing(12)
+            label = QLabel("MINECRAFT: JAVA EDITION"); label.setObjectName("promoEyebrow")
+            title = QLabel("Your next world awaits"); title.setObjectName("h2"); title.setWordWrap(True)
+            detail = QLabel("Create an installation, choose a version, and jump back into your worlds.")
+            detail.setObjectName("subtle"); detail.setWordWrap(True)
+            create = QPushButton("NEW INSTALLATION"); create.setObjectName("primary")
+            create.clicked.connect(lambda: new_instance(ctx, self.window()))
+            pv.addWidget(label); pv.addWidget(title); pv.addWidget(detail); pv.addStretch(1); pv.addWidget(create)
+            showcase_row.addWidget(promo)
+        v.addWidget(showcase)
         bar = QWidget(); bar.setObjectName("playBar")
         bv = QVBoxLayout(bar); bv.setContentsMargins(24, 12, 24, 12); bv.setSpacing(6)
         row = QGridLayout(); row.setHorizontalSpacing(12); row.setContentsMargins(0, 0, 0, 0)
@@ -856,8 +824,8 @@ class PlayTab(QWidget):
         left = QWidget(); left_row = QHBoxLayout(left); left_row.setContentsMargins(0, 0, 0, 0); left_row.setSpacing(10)
         left_row.addWidget(self.icon_lbl); left_row.addWidget(self.combo, 1); left_row.addWidget(self.new_btn)
         left.setMinimumWidth(250)
-        self.play = QPushButton("PLAY"); self.play.setObjectName("playBtn"); self.play.setFixedWidth(270)
-        self.play.setMinimumHeight(58); self.play.setStyleSheet(ui_styles.play_button_style(accent, accent_edge))
+        self.play = QPushButton("Play"); self.play.setObjectName("playBtn"); self.play.setFixedSize(220, 48)
+        self.play.setStyleSheet(ui_styles.play_button_style(accent, accent_edge))
         self.play.setIcon(QIcon()); self.play.setIconSize(QSize(1, 1))
         self.play.setCursor(Qt.CursorShape.PointingHandCursor); self.play.clicked.connect(self._play)
         self.more = QToolButton(); self.more.setIcon(icon("chevron-down")); self.more.setFixedSize(48, 48)
@@ -885,13 +853,9 @@ class PlayTab(QWidget):
             n.setContentsMargins(24, 12, 24, 0); v.addWidget(n)
         news_wrap = QWidget(); nv = QVBoxLayout(news_wrap); nv.setContentsMargins(24, 20, 24, 24)
         self.news = NewsFeed(); nv.addWidget(self.news)
-        video_id = "MmB9b5njVbA"
-        video_title = "Minecraft: Java Edition Trailer" if edition == "java" else "Minecraft Trailer"
-        self.featured_video = FeaturedVideoCard(
-            video_id, video_title, "Preview the world before you press Play.")
-        nv.insertWidget(0, self.featured_video)
         v.addWidget(news_wrap); v.addStretch(1)
-        lay = QVBoxLayout(self); lay.setContentsMargins(0, 0, 0, 0); lay.addWidget(scroll_wrap(inner))
+        lay = QVBoxLayout(self); lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(scroll_wrap(inner), 1)
         ctx.instances_changed.connect(self._rebuild)
         ctx.selected_changed.connect(self._rebuild)
         ctx.busy_changed.connect(self._busy)
@@ -956,9 +920,6 @@ class PlayTab(QWidget):
 
     def refresh_content(self):
         content = self.ctx.content
-        url = find_hero(content, self.edition)
-        if url:
-            load_pixmap_async(url, self.hero.set_pixmap)
         self.news.set_entries(filter_news(entries_of(content.get("news")), self.edition))
 
 
@@ -969,7 +930,8 @@ class BedrockPlayTab(QWidget):
         super().__init__()
         self.ctx = ctx
         inner = QWidget(); v = QVBoxLayout(inner); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(0)
-        self.hero = HeroBanner("MINECRAFT")
+        self.hero = HeroBanner("MINECRAFT", launcher_hero_height())
+        self.hero.set_pixmap(QPixmap(config.resource_path(EDITION_BANNERS["bedrock"])))
         v.addWidget(self.hero)
         bar = QWidget(); bar.setObjectName("playBar")
         row = QGridLayout(bar); row.setContentsMargins(24, 12, 24, 12); row.setHorizontalSpacing(14)
@@ -982,10 +944,9 @@ class BedrockPlayTab(QWidget):
         self.note.setObjectName("subtle")
         txt.addWidget(t); txt.addWidget(self.note); info.addWidget(ic); info.addLayout(txt)
         left.setMinimumWidth(250)
-        self.play = QPushButton("PLAY"); self.play.setObjectName("playBtn"); self.play.setFixedWidth(270)
-        self.play.setMinimumHeight(58)
-        self.play.setStyleSheet(ui_styles.play_button_style(ui_styles.GREEN_LIGHT, ui_styles.GREEN_DARK))
-        self.play.setEnabled(os.name == "nt"); self.play.clicked.connect(self._play)
+        self.play = QPushButton("Play"); self.play.setObjectName("playBtn"); self.play.setFixedSize(220, 48)
+        self.play.setStyleSheet(ui_styles.play_button_style(ui_styles.GREEN, ui_styles.GREEN_DARK))
+        self.play.setEnabled(False); self.play.clicked.connect(self._play)
         right = QWidget(); right.setMinimumWidth(250)
         row.setColumnStretch(0, 1); row.setColumnStretch(2, 1)
         row.addWidget(left, 0, 0); row.addWidget(self.play, 0, 1, Qt.AlignmentFlag.AlignCenter)
@@ -993,13 +954,28 @@ class BedrockPlayTab(QWidget):
         v.addWidget(bar)
         nw = QWidget(); nv = QVBoxLayout(nw); nv.setContentsMargins(24, 20, 24, 24)
         self.news = NewsFeed(); nv.addWidget(self.news)
-        nv.insertWidget(0, FeaturedVideoCard(
-            "MmB9b5njVbA", "Minecraft for Windows Preview",
-            "Watch a Minecraft preview, then launch the installed Bedrock game."))
         v.addWidget(nw); v.addStretch(1)
-        lay = QVBoxLayout(self); lay.setContentsMargins(0, 0, 0, 0); lay.addWidget(scroll_wrap(inner))
+        lay = QVBoxLayout(self); lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(scroll_wrap(inner), 1)
         ctx.content_loaded.connect(self.refresh_content)
+        self.ctx_status = QLabel("Memeriksa Minecraft for Windows..."); self.ctx_status.setObjectName("subtle")
+        info.addWidget(self.ctx_status)
+        self._status_checked = False
         self.refresh_content()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._status_checked:
+            return
+        self._status_checked = True
+        run_async(launcher_core.bedrock_status, self._status_loaded,
+                  lambda message: self.ctx_status.setText(f"Status tidak tersedia: {message}"))
+
+    def _status_loaded(self, result):
+        installed = bool(result.get("installed"))
+        self.play.setEnabled(installed)
+        self.play.setText("Play" if installed else "Not installed")
+        self.ctx_status.setText(result.get("message", "Minecraft for Windows belum terpasang."))
 
     def _play(self):
         try:
@@ -1008,9 +984,6 @@ class BedrockPlayTab(QWidget):
             self.ctx.error_occurred.emit(str(e))
 
     def refresh_content(self):
-        url = find_hero(self.ctx.content, "bedrock")
-        if url:
-            load_pixmap_async(url, self.hero.set_pixmap)
         self.news.set_entries(filter_news(entries_of(self.ctx.content.get("news")), "bedrock"))
 
 
@@ -1106,10 +1079,14 @@ class ModDownloadWorker(QThread):
 
 
 class ModItem(QWidget):
-    def __init__(self, hit, on_install, installed=False):
+    def __init__(self, hit, on_install, installed=False, project_type="mod"):
         super().__init__()
         h = QHBoxLayout(self); h.setContentsMargins(8, 8, 8, 8); h.setSpacing(12)
-        self.icon = QLabel(); self.icon.setFixedSize(56, 56); self.icon.setStyleSheet("background:#151618;border-radius:6px;")
+        self.icon = QLabel(); self.icon.setFixedSize(56, 56); self.icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.icon.setStyleSheet("background:#151618;border:1px solid #3B3B3B;border-radius:4px;")
+        fallback_name = {"mod": "mods", "modpack": "modpack", "resourcepack": "resourcepack",
+                         "datapack": "datapack", "shader": "shader"}.get(project_type, "mods")
+        self.icon.setPixmap(icon(fallback_name).pixmap(28, 28))
         if hit.get("icon_url"):
             load_pixmap_async(hit["icon_url"], lambda pm: self.icon.setPixmap(cover_pixmap(pm, 56, 56)))
         v = QVBoxLayout(); v.setSpacing(2)
@@ -1125,14 +1102,26 @@ class ModItem(QWidget):
 
 class ModsTab(QWidget):
     PAGE = 15
+    DIRECTORIES = {"mod": "mods", "modpack": "modpacks", "resourcepack": "resourcepacks",
+                   "datapack": "datapacks", "shader": "shaderpacks"}
 
     def __init__(self, ctx):
         super().__init__()
         self.ctx, self.inst, self.dirty, self.offset, self.req = ctx, None, True, 0, 0
-        self.cats_loaded, self.total = False, 0
+        self.categories_loaded, self.category_cache, self.total = set(), {}, 0
+        self.project_type = "mod"
         v = QVBoxLayout(self); v.setContentsMargins(24, 18, 24, 12); v.setSpacing(10)
         self.head = QLabel(""); self.head.setObjectName("h2")
         self.sub = QLabel(""); self.sub.setObjectName("subtle")
+        self.type_bar = QHBoxLayout(); self.type_bar.setSpacing(8)
+        self.type_group = QButtonGroup(self); self.type_group.setExclusive(True)
+        self.type_buttons = {}
+        for label, value in modrinth_client.PROJECT_TYPES.items():
+            button = QPushButton(label); button.setObjectName("libraryTab"); button.setCheckable(True)
+            button.clicked.connect(lambda checked=False, kind=value: self._set_project_type(kind))
+            self.type_group.addButton(button); self.type_buttons[value] = button
+            self.type_bar.addWidget(button)
+        self.type_buttons["mod"].setChecked(True)
         row = QHBoxLayout()
         self.q = QLineEdit(); self.q.setPlaceholderText("Cari mod di Modrinth...")
         self.q.returnPressed.connect(self.search)
@@ -1147,16 +1136,17 @@ class ModsTab(QWidget):
         self.list = QListWidget(); self.list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
         self.list.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
         pg = QHBoxLayout()
-        self.prev = QPushButton("\u2190 Sebelumnya"); self.nxt = QPushButton("Berikutnya \u2192")
+        self.prev = QPushButton("Sebelumnya"); self.prev.setIcon(icon("arrow-left"))
+        self.nxt = QPushButton("Berikutnya"); self.nxt.setIcon(icon("arrow-right"))
         self.prev.clicked.connect(lambda: self._page(-1)); self.nxt.clicked.connect(lambda: self._page(1))
         self.page_lbl = QLabel(""); self.page_lbl.setObjectName("subtle")
-        folder = QPushButton("Folder mods"); folder.setIcon(icon("folder")); folder.clicked.connect(self._folder)
-        pg.addWidget(self.prev); pg.addWidget(self.page_lbl); pg.addWidget(self.nxt); pg.addStretch(1); pg.addWidget(folder)
+        self.folder = QPushButton("Folder mods"); self.folder.setIcon(icon("folder")); self.folder.clicked.connect(self._folder)
+        pg.addWidget(self.prev); pg.addWidget(self.page_lbl); pg.addWidget(self.nxt); pg.addStretch(1); pg.addWidget(self.folder)
         self.status = QLabel(""); self.status.setObjectName("subtle"); self.status.setWordWrap(True)
         self.bar = QProgressBar(); self.bar.setTextVisible(False); self.bar.setFixedHeight(8); self.bar.hide()
         for w in (self.head, self.sub):
             v.addWidget(w)
-        v.addLayout(row); v.addWidget(self.list, 1); v.addLayout(pg); v.addWidget(self.status); v.addWidget(self.bar)
+        v.addLayout(self.type_bar); v.addLayout(row); v.addWidget(self.list, 1); v.addLayout(pg); v.addWidget(self.status); v.addWidget(self.bar)
         ctx.selected_changed.connect(lambda: self.set_instance(ctx.selected()))
         self.set_instance(ctx.selected())
 
@@ -1165,25 +1155,67 @@ class ModsTab(QWidget):
                 and inst["loader"] == self.inst["loader"]:
             self.inst = inst
             return
+        self.req += 1
         self.inst, self.dirty, self.offset = inst, True, 0
         if inst:
-            self.head.setText(f"Mods  -  {inst['name']}")
+            self.head.setText(f"Mods  ·  {inst['name']}")
             self.sub.setText(f"Difilter otomatis: Minecraft {inst['version']}  \u00b7  loader {inst['loader']}")
+        else:
+            self.head.setText("Mods & Konten")
+            self.sub.setText("Pilih installation Java untuk mencari konten yang cocok.")
         if self.isVisible():
             self.search()
 
     def showEvent(self, e):
         super().showEvent(e)
-        if not self.cats_loaded:
-            self.cats_loaded = True
-            run_async(modrinth_client.get_mod_categories, self._cats, lambda m: self.status.setText(f"Kategori gagal dimuat: {m}"))
+        self._load_categories(self.project_type)
         if self.dirty:
             self.search()
 
-    def _cats(self, cats):
+    def _set_project_type(self, project_type):
+        if project_type == self.project_type:
+            return
+        self.project_type = project_type
+        self.offset = 0
+        self.dirty = True
+        self.q.setPlaceholderText(f"Cari {self._label(project_type).lower()} di Modrinth...")
+        folder_name = self.DIRECTORIES[project_type]
+        self.folder.setText(f"Folder {folder_name}")
+        self.cat.blockSignals(True); self.cat.clear(); self.cat.addItem("Semua kategori", "")
+        self.cat.blockSignals(False)
+        self._load_categories(project_type)
+        if self.isVisible():
+            self.search()
+
+    @staticmethod
+    def _label(project_type):
+        return next((label for label, value in modrinth_client.PROJECT_TYPES.items() if value == project_type), "Konten")
+
+    def _load_categories(self, project_type):
+        if project_type in self.category_cache:
+            self._cats(project_type, self.category_cache[project_type])
+            return
+        if project_type in self.categories_loaded:
+            return
+        self.categories_loaded.add(project_type)
+        if project_type == "mod":
+            self._cats(project_type, [{"name": slug, "display": name}
+                                      for name, slug in modrinth_client.MOD_CATEGORIES])
+            return
+        run_async(modrinth_client.get_categories, lambda cats, kind=project_type: self._cats(kind, cats),
+                  lambda message: self.status.setText(f"Kategori gagal dimuat: {message}"), project_type)
+
+    def _cats(self, project_type, cats):
+        self.category_cache[project_type] = cats
+        if project_type != self.project_type:
+            return
         self.cat.blockSignals(True)
-        for c in sorted(cats, key=lambda c: c["name"]):
-            self.cat.addItem(c["name"].replace("-", " ").title(), c["name"])
+        current = self.cat.currentData()
+        for c in sorted(cats, key=lambda item: item["name"]):
+            name = c.get("display") or c["name"].replace("-", " ").title()
+            self.cat.addItem(name, c["name"])
+        if current:
+            self.cat.setCurrentIndex(max(0, self.cat.findData(current)))
         self.cat.blockSignals(False)
 
     def _page(self, d):
@@ -1192,42 +1224,49 @@ class ModsTab(QWidget):
 
     def search(self):
         self.offset = 0
+        self.dirty = True
         self._query()
 
     def _query(self):
         if not self.inst:
+            return
+        if self.project_type == "mod" and self.inst["loader"].lower() not in config.MOD_LOADERS:
+            self.list.clear()
+            self.status.setText("Pilih Fabric, Quilt, Forge, atau NeoForge untuk mengunduh mods.")
             return
         self.dirty = False
         self.req += 1
         rid = self.req
         self.status.setText("Mencari...")
         cats = [self.cat.currentData()] if self.cat.currentData() else []
-        run_async(modrinth_client.search_mods, lambda r, rid=rid: self._results(r, rid),
+        kind = self.project_type
+        run_async(modrinth_client.search_projects, lambda r, rid=rid, k=kind: self._results(r, rid, k),
                   lambda m: self.status.setText(f"Pencarian gagal: {m}"),
-                  self.q.text().strip(), self.inst["version"], self.inst["loader"], cats,
+                  self.q.text().strip(), self.inst["version"], self.inst["loader"], kind, cats,
                   self.sort.currentData(), self.offset, self.PAGE)
 
-    def _results(self, res, rid):
-        if rid != self.req:
+    def _results(self, res, rid, project_type):
+        if rid != self.req or project_type != self.project_type:
             return
         self.list.clear()
         hits = res.get("hits", [])
         self.total = res.get("total_hits", 0)
         installed = self._installed_mods()
         for hit in hits:
-            w = ModItem(hit, self._install, hit.get("project_id") in installed)
+            w = ModItem(hit, self._install, hit.get("project_id") in installed, project_type)
             it = QListWidgetItem(self.list); it.setSizeHint(w.sizeHint() + QSize(0, 6))
             self.list.setItemWidget(it, w)
         page = self.offset // self.PAGE + 1
-        self.page_lbl.setText(f"Halaman {page} / {max(1, -(-self.total // self.PAGE))}  ({self.total} mod)")
+        self.page_lbl.setText(f"Halaman {page} / {max(1, -(-self.total // self.PAGE))}  ({self.total} proyek)")
         self.prev.setEnabled(self.offset > 0); self.nxt.setEnabled(self.offset + self.PAGE < self.total)
-        self.status.setText("" if hits else "Tidak ada mod yang cocok dengan versi & loader ini.")
+        self.status.setText("" if hits else f"Tidak ada {self._label(project_type).lower()} yang cocok dengan versi ini.")
 
-    def _mods_dir(self):
-        return Path(self.ctx.game_dir(self.inst)) / "mods"
+    def _content_dir(self):
+        return Path(self.ctx.game_dir(self.inst)) / self.DIRECTORIES[self.project_type]
 
     def _manifest_path(self):
-        return self._mods_dir() / ".cocoxwho-installed.json"
+        filename = ".cocoxwho-installed.json" if self.project_type == "mod" else ".cxw-installed.json"
+        return self._content_dir() / filename
 
     def _installed_mods(self):
         try:
@@ -1238,25 +1277,31 @@ class ModsTab(QWidget):
 
     def _folder(self):
         if self.inst:
-            open_folder(self._mods_dir())
+            open_folder(self._content_dir())
 
     def _install(self, hit, btn):
         btn.setEnabled(False)
-        self.status.setText(f"Memeriksa versi kompatibel & dependency untuk '{hit['title']}'...")
-        mc, loader = self.inst["version"], self.inst["loader"]
+        self.status.setText(f"Memeriksa versi kompatibel untuk '{hit['title']}'...")
+        mc, loader, project_type, instance_id = self.inst["version"], self.inst["loader"], self.project_type, self.inst["id"]
 
         def resolve():
-            ver = modrinth_client.get_compatible_version(hit["project_id"], mc, loader)
+            ver = modrinth_client.get_compatible_version(hit["project_id"], mc, loader, project_type)
             if not ver:
                 return None
-            return {"version": ver, "deps": modrinth_client.resolve_required_dependencies(ver, mc, loader)}
+            deps = modrinth_client.resolve_required_dependencies(ver, mc, loader) if project_type == "mod" else []
+            return {"version": ver, "deps": deps}
 
         def fail(m):
+            if project_type != self.project_type or not self.inst or self.inst["id"] != instance_id:
+                return
             btn.setEnabled(True)
             self.status.setText(f"Gagal: {m}")
-        run_async(resolve, lambda r: self._resolved(hit, btn, r), fail)
+        run_async(resolve, lambda r: self._resolved(hit, btn, r, project_type, instance_id), fail)
 
-    def _resolved(self, hit, btn, res):
+    def _resolved(self, hit, btn, res, project_type, instance_id):
+        if project_type != self.project_type or not self.inst or self.inst["id"] != instance_id:
+            btn.setEnabled(True)
+            return
         if not res:
             btn.setEnabled(True)
             self.status.setText(f"'{hit['title']}' tidak punya versi untuk {self.inst['version']} / {self.inst['loader']}.")
@@ -1274,26 +1319,30 @@ class ModsTab(QWidget):
                 self.status.setText(f"Dependency '{project.get('title', project_id)}' belum punya versi kompatibel.")
                 return
             plan.append({"project_id": project_id, "title": project.get("title", project_id), "file": dep["file"]})
-        dest = self._mods_dir()
+        dest = self._content_dir()
+        manifest_path = self._manifest_path()
         todo = [entry for entry in plan if not (dest / entry["file"]["filename"]).exists()]
         if not todo:
             btn.setEnabled(True)
             installed.update({entry["project_id"]: {"title": entry["title"], "file": entry["file"]["filename"]}
                               for entry in plan})
-            self._manifest_path().write_text(json.dumps(installed, indent=2, ensure_ascii=False), encoding="utf-8")
+            manifest_path.write_text(json.dumps(installed, indent=2, ensure_ascii=False), encoding="utf-8")
             btn.setText("Installed"); btn.setEnabled(False)
-            self.status.setText("Mod dan dependency sudah terpasang.")
+            self.status.setText(f"{self._label(project_type)} dan dependency sudah terpasang.")
             return
         self.bar.show(); self.bar.setRange(0, 0)
         w = ModDownloadWorker([entry["file"] for entry in todo], dest)
         w.progress.connect(lambda d, t, l: (self.bar.setRange(0, max(t, 1)), self.bar.setValue(d), self.status.setText(f"Mengunduh {l}")))
         def installed_done(saved):
-            manifest = self._installed_mods()
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                manifest = {}
             manifest.update({entry["project_id"]: {"title": entry["title"], "file": entry["file"]["filename"]}
                              for entry in plan})
-            self._manifest_path().write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+            manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
             self.bar.hide(); btn.setText("Installed"); btn.setEnabled(False)
-            self.status.setText("Terpasang bersama dependency: " + ", ".join(entry["title"] for entry in plan))
+            self.status.setText("Terpasang: " + ", ".join(entry["title"] for entry in plan))
             self.ctx.log.emit("[mods] terpasang: " + ", ".join(saved))
         w.done.connect(installed_done)
         w.failed.connect(lambda m: (self.bar.hide(), btn.setEnabled(True), self.status.setText(f"Gagal: {m}")))
@@ -1425,7 +1474,121 @@ class PatchNotesTab(QWidget):
 
 
 # =============================================================== halaman lain
+class UpdateDownloadWorker(QThread):
+    progress = pyqtSignal(int, int, str)
+    done = pyqtSignal(str)
+    failed = pyqtSignal(str)
+
+    def __init__(self, asset):
+        super().__init__()
+        self.asset = asset
+
+    def run(self):
+        try:
+            path = update_service.download_asset(
+                self.asset, lambda done, total, label: self.progress.emit(done, total, label))
+            self.done.emit(path)
+        except Exception as exc:  # noqa: BLE001
+            self.failed.emit(str(exc))
+
+
+class UpdatePage(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.checked = False
+        self.result = None
+        layout = QVBoxLayout(self); layout.setContentsMargins(20, 18, 20, 18); layout.setSpacing(12)
+        heading = QLabel("Update in App"); heading.setObjectName("h2")
+        detail = QLabel("Membandingkan versi launcher dengan GitHub Releases yang ditandai untuk platform ini.")
+        detail.setObjectName("subtle"); detail.setWordWrap(True)
+        self.current = QLabel(f"Versi terpasang: {config.APP_VERSION}"); self.current.setObjectName("subtle")
+        self.status = QLabel("Belum memeriksa update."); self.status.setWordWrap(True)
+        self.assets = QComboBox(); self.assets.setMinimumWidth(300); self.assets.hide()
+        self.bar = QProgressBar(); self.bar.setTextVisible(False); self.bar.setFixedHeight(6); self.bar.hide()
+        actions = QHBoxLayout()
+        self.check_button = QPushButton("Periksa update"); self.check_button.setObjectName("primary")
+        self.check_button.clicked.connect(self.check)
+        self.install_button = QPushButton("Unduh dan buka installer"); self.install_button.setObjectName("primary")
+        self.install_button.clicked.connect(self.download); self.install_button.hide()
+        actions.addWidget(self.check_button); actions.addWidget(self.assets); actions.addWidget(self.install_button)
+        actions.addStretch(1)
+        layout.addWidget(heading); layout.addWidget(detail); layout.addWidget(self.current)
+        layout.addWidget(self.status); layout.addLayout(actions); layout.addWidget(self.bar); layout.addStretch(1)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self.checked:
+            self.check()
+
+    def check(self):
+        self.checked = True
+        self.check_button.setEnabled(False)
+        self.install_button.hide(); self.assets.hide()
+        self.status.setText("Memeriksa GitHub Releases...")
+        run_async(update_service.find_update, self._checked, self._check_failed, config.APP_VERSION)
+
+    def _checked(self, result):
+        self.check_button.setEnabled(True)
+        self.result = result
+        if not result.get("available"):
+            self.status.setText(f"Launcher sudah menggunakan versi terbaru untuk {result.get('target', 'platform ini')}.")
+            return
+        self.assets.clear()
+        for asset in result["assets"]:
+            self.assets.addItem(asset["name"], asset)
+        self.assets.show(); self.install_button.show()
+        release = result.get("release", {})
+        title = release.get("name") or f"CxW Launcher {result['version']}"
+        published = release.get("published_at", "")[:10]
+        suffix = f" · {published}" if published else ""
+        self.status.setText(f"Update {result['version']} tersedia{suffix}: {title}")
+
+    def _check_failed(self, message):
+        self.check_button.setEnabled(True)
+        self.status.setText(f"Pemeriksaan gagal: {message}")
+
+    def download(self):
+        asset = self.assets.currentData()
+        if not asset:
+            return
+        self.install_button.setEnabled(False); self.check_button.setEnabled(False)
+        self.bar.show(); self.bar.setRange(0, 0)
+        self.status.setText(f"Mengunduh {asset['name']}...")
+        worker = UpdateDownloadWorker(asset)
+        worker.progress.connect(self._download_progress)
+        worker.done.connect(self._download_done)
+        worker.failed.connect(self._download_failed)
+        self._worker = worker
+        worker.start()
+
+    def _download_progress(self, done, total, label):
+        self.status.setText(f"Mengunduh {label}...")
+        if total > 0:
+            self.bar.setRange(0, total); self.bar.setValue(done)
+
+    def _download_done(self, path):
+        self.bar.hide(); self.install_button.setEnabled(True); self.check_button.setEnabled(True)
+        file_path = Path(path)
+        self.status.setText(f"Unduhan selesai: {file_path.name}")
+        if file_path.suffix.lower() == ".exe" and os.name == "nt":
+            try:
+                subprocess.Popen([str(file_path)], cwd=str(file_path.parent), close_fds=True, coco_show=True)
+                self.status.setText("Installer dibuka. Launcher akan ditutup agar file dapat diperbarui.")
+                QTimer.singleShot(250, QApplication.instance().quit)
+            except OSError as exc:
+                self.status.setText(f"Tidak dapat membuka installer: {exc}")
+        else:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(file_path)))
+            self.status.setText("Paket update dibuka. Ikuti pemasang platform untuk menyelesaikan update.")
+
+    def _download_failed(self, message):
+        self.bar.hide(); self.install_button.setEnabled(True); self.check_button.setEnabled(True)
+        self.status.setText(f"Unduhan gagal: {message}")
+
+
 class SettingsPage(QWidget):
+    open_log_requested = pyqtSignal()
+
     def __init__(self, ctx):
         super().__init__()
         self.ctx = ctx
@@ -1450,8 +1613,15 @@ class SettingsPage(QWidget):
         self.auto_java.setChecked(bool(s.get("auto_download_java")))
         form.addRow("", self.keep); form.addRow("", self.auto_java)
         gv.addLayout(form)
+        open_log = QPushButton("Open game output log")
+        open_log.setObjectName("ghost")
+        open_log.setFixedWidth(220)
+        open_log.clicked.connect(self.open_log_requested.emit)
+        gv.addWidget(open_log)
         gv.addStretch(1)
         self.pages.addTab(general, "General")
+
+        self.pages.addTab(UpdatePage(), "Updates")
 
         accounts = QWidget(); av = QVBoxLayout(accounts); av.setContentsMargins(18, 18, 18, 18); av.setSpacing(12)
         self.account_list = QListWidget(); self.account_list.setMinimumHeight(180); av.addWidget(self.account_list, 1)
@@ -1475,7 +1645,7 @@ class SettingsPage(QWidget):
         brand_icon = QLabel(); brand_icon.setPixmap(icon("creeper").pixmap(76, 76))
         identity_text = QVBoxLayout(); identity_text.setSpacing(5)
         about_title = QLabel(config.APP_NAME); about_title.setObjectName("h1")
-        version = QLabel(f"Minecraft Launcher  ·  Version {config.APP_VERSION}"); version.setObjectName("subtle")
+        version = QLabel(f"{config.APP_NAME}  ·  Version {config.APP_VERSION}"); version.setObjectName("subtle")
         identity_text.addWidget(about_title); identity_text.addWidget(version); identity_text.addStretch(1)
         identity_row.addWidget(brand_icon); identity_row.addLayout(identity_text, 1)
         bv.addWidget(identity)
@@ -1609,353 +1779,178 @@ class WhatsNewPage(QWidget):
 
 
 class ExternalEditionTab(QWidget):
-    """Launcher-style landing page for the standalone Minecraft titles."""
-    def __init__(self, title, banner, store_url, steam_app=None, description="",
+    """Landing page for titles this launcher cannot execute."""
+    def __init__(self, title, banner, store_url, description="",
                  accent=ui_styles.GOLD, accent_edge=ui_styles.GOLD_DARK):
         super().__init__()
         inner = QWidget(); v = QVBoxLayout(inner); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(0)
-        hero = HeroBanner(title.upper(), 430)
-        path = config.resource_path(os.path.join("assets", "banners", banner))
-        pm = QPixmap(path)
-        if banner == "dungeons-reference.png":
-            pm = pm.copy(125, 57, 1185, 423)
-        elif banner == "legends-reference.png":
-            pm = pm.copy(120, 57, 1170, 420)
-        elif banner == "dungeons2-reference.png":
-            pm = pm.copy(120, 58, 1165, 420)
-        hero.set_pixmap(pm)
+        hero = HeroBanner(title.upper(), launcher_hero_height())
+        wallpaper = {"dungeons2-reference.png": "wallp/dungeons2.png",
+                     "dungeons-reference.png": "wallp/dungeons.png",
+                     "legends-reference.png": "wallp/legends.png"}.get(banner, "wallp/dungeons.png")
+        hero.set_pixmap(QPixmap(config.resource_path(wallpaper)))
         v.addWidget(hero)
+
         bar = QWidget(); bar.setObjectName("playBar")
-        row = QHBoxLayout(bar); row.setContentsMargins(24, 14, 24, 14); row.setSpacing(16)
+        row = QHBoxLayout(bar); row.setContentsMargins(24, 12, 24, 12); row.setSpacing(16)
         logo_name = {"dungeons2-reference.png": "dungeons2", "dungeons-reference.png": "dungeons",
                      "legends-reference.png": "legends"}.get(banner, "dungeons")
         logo = QLabel(); logo.setPixmap(icon(logo_name).pixmap(48, 48))
         name = QLabel(title); name.setObjectName("h2")
-        play = QPushButton("PLAY"); play.setObjectName("playBtn"); play.setMinimumWidth(270)
-        play.setMinimumHeight(58); play.setStyleSheet(ui_styles.play_button_style(accent, accent_edge))
-        play.setEnabled(bool(steam_app))
-        if steam_app:
-            play.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(f"steam://run/{steam_app}")))
-        store = QPushButton("Official page  \u2197"); store.setObjectName("ghost")
+        unavailable = QPushButton("Not compatible with this Launcher")
+        unavailable.setObjectName("playBtn"); unavailable.setFixedSize(300, 48)
+        unavailable.setToolTip("This title cannot be launched by CxW Launcher.")
+        unavailable.setEnabled(False)
+        unavailable.setStyleSheet(
+            ui_styles.play_button_style(accent, accent_edge)
+            + f"\nQPushButton#playBtn:disabled{{background:{accent};color:#FFFFFF;border-color:{accent_edge};}}")
+        store = QPushButton("Official page  ↗"); store.setObjectName("ghost")
         store.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(store_url)))
-        row.addWidget(logo); row.addWidget(name); row.addStretch(1); row.addWidget(play); row.addWidget(store)
+        row.addWidget(logo); row.addWidget(name); row.addStretch(1)
+        row.addWidget(unavailable); row.addWidget(store)
         v.addWidget(bar)
-        body = QWidget(); bv = QVBoxLayout(body); bv.setContentsMargins(28, 24, 28, 24)
-        video_ids = {
-            "dungeons2-reference.png": "nHW7oH_kZd4",
-            "dungeons-reference.png": "KCbE47v1qVk",
-            "legends-reference.png": "oh2pvWTSJp0",
-        }
-        bv.addWidget(FeaturedVideoCard(
-            video_ids.get(banner, FeaturedVideoCard.DEFAULT_VIDEO_ID),
-            f"{title} Preview", "Watch a preview before launching the game."))
         copy = QLabel(description); copy.setWordWrap(True); copy.setObjectName("subtle")
-        bv.addWidget(copy); bv.addStretch(1); v.addWidget(body, 1)
-        layout = QVBoxLayout(self); layout.setContentsMargins(0, 0, 0, 0); layout.addWidget(scroll_wrap(inner))
+        copy.setContentsMargins(28, 24, 28, 24)
+        v.addWidget(copy); v.addStretch(1)
+        layout = QVBoxLayout(self); layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(scroll_wrap(inner), 1)
 
 
-HORIZON_HOME = "https://playhorizon.dev"
-HORIZON_DOWNLOADS = f"{HORIZON_HOME}/download"
-HORIZON_MODS = f"{HORIZON_HOME}/mods"
-HORIZON_RELEASES = f"{HORIZON_HOME}/releases"
-HORIZON_SKIN_EDITOR = "https://www.minecraft.net/msaprofile/mygames/editskin"
-
-
-def horizon_data_dir() -> Path:
-    if sys.platform == "win32":
-        return Path(os.environ.get("APPDATA", str(Path.home() / "AppData" / "Roaming"))) / "horizon"
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "horizon"
-    return Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local" / "share"))) / "horizon"
-
-
-def find_horizon_launcher():
-    command = shutil.which("horizon-launcher") or shutil.which("horizon-launcher.exe")
-    if command:
-        return Path(command)
-    if sys.platform == "win32":
-        local = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local")))
-        roaming = Path(os.environ.get("APPDATA", str(Path.home() / "AppData" / "Roaming")))
-        candidates = (
-            local / "Programs" / "Horizon" / "horizon-launcher.exe",
-            local / "Programs" / "Horizon" / "Horizon.exe",
-            roaming / "Horizon" / "horizon-launcher.exe",
-        )
-    elif sys.platform == "darwin":
-        candidates = (
-            Path("/Applications/Horizon.app/Contents/MacOS/horizon-launcher"),
-            Path.home() / "Applications/Horizon.app/Contents/MacOS/horizon-launcher",
-        )
-    else:
-        candidates = (
-            Path.home() / ".local" / "bin" / "horizon-launcher",
-            Path.home() / ".local" / "share" / "horizon" / "horizon-launcher",
-            Path.home() / "Applications" / "horizon-launcher.AppImage",
-        )
-    return next((path for path in candidates if path.is_file()), None)
-
-
-class HorizonPlayTab(QWidget):
-    """Play Horizon 26.3 through its official launcher and account flow."""
-    def __init__(self):
-        super().__init__()
-        inner = QWidget(); v = QVBoxLayout(inner); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(0)
-        hero = HeroBanner("MINECRAFT: RUST EDITION", 450)
-        source = QPixmap(config.resource_path(os.path.join("assets", "banners", "home-reference.png")))
-        if not source.isNull():
-            hero.set_pixmap(source.copy(257, 158, 990, 547))
-        v.addWidget(hero)
-
-        bar = QWidget(); bar.setObjectName("playBar")
-        row = QHBoxLayout(bar); row.setContentsMargins(24, 14, 24, 14); row.setSpacing(16)
-        logo = QLabel(); logo.setPixmap(instance_qicon("grass_block").pixmap(52, 52))
-        info = QVBoxLayout(); title = QLabel("Minecraft: Rust Edition"); title.setObjectName("h2")
-        self.status = QLabel("Horizon · Rust · Java Edition 26.3")
-        self.status.setObjectName("subtle")
-        info.addWidget(title); info.addWidget(self.status)
-        self.play = QPushButton("PLAY"); self.play.setObjectName("playBtn")
-        self.play.setMinimumSize(270, 60)
-        self.play.setStyleSheet(ui_styles.play_button_style(ui_styles.GREEN_LIGHT, ui_styles.GREEN_DARK))
-        self.play.clicked.connect(self._play)
-        row.addWidget(logo); row.addLayout(info, 1); row.addWidget(self.play)
-        v.addWidget(bar)
-
-        body = QWidget(); bv = QVBoxLayout(body); bv.setContentsMargins(24, 20, 24, 26); bv.setSpacing(14)
-        bv.addWidget(FeaturedVideoCard(
-            "tm_SUAYyyEo", "Horizon: Rust 26.3 Preview",
-            "Community overview of Horizon. The project is unofficial and requires your own Java 26.3 files."))
-        note = QLabel(
-            "Horizon is a native Rust reimplementation of Minecraft: Java Edition 26.3. "
-            "The official Horizon launcher installs and prepares the game from your own licensed Minecraft files. "
-            "It uses its own Microsoft sign-in and data folder; it does not use CxW's Java installations or Java mods.")
-        note.setObjectName("subtle"); note.setWordWrap(True)
-        bv.addWidget(note)
-        v.addWidget(body); v.addStretch(1)
-        layout = QVBoxLayout(self); layout.setContentsMargins(0, 0, 0, 0); layout.addWidget(scroll_wrap(inner))
-
-    def _play(self):
-        launcher = find_horizon_launcher()
-        if not launcher:
-            QDesktopServices.openUrl(QUrl(HORIZON_DOWNLOADS))
-            self.status.setText("Install Horizon, sign in with your Java account, then press Play here again.")
-            return
-        try:
-            options = {"cwd": str(launcher.parent), "close_fds": True}
-            if sys.platform == "win32":
-                options["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            else:
-                options["start_new_session"] = True
-            subprocess.Popen([str(launcher), "play"], **options)
-            self.status.setText("Horizon is preparing or starting Minecraft 26.3 in its own launcher.")
-        except OSError as exc:
-            QMessageBox.warning(self, "Horizon Launcher", f"Tidak dapat membuka Horizon: {exc}")
-
-
-class HorizonSkinsTab(QWidget):
-    def __init__(self):
-        super().__init__()
-        layout = QVBoxLayout(self); layout.setContentsMargins(32, 30, 32, 30); layout.setSpacing(12)
-        title = QLabel("Skins"); title.setObjectName("h1")
-        detail = QLabel(
-            "Horizon uses the skin on your Minecraft Java profile. Sign in with the same Microsoft account "
-            "in Horizon, edit the skin on the official profile page, then reopen the game.")
-        detail.setObjectName("subtle"); detail.setWordWrap(True)
-        open_profile = QPushButton("Edit Minecraft skin  ↗"); open_profile.setObjectName("primary")
-        open_profile.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(HORIZON_SKIN_EDITOR)))
-        layout.addWidget(title); layout.addWidget(detail); layout.addWidget(open_profile, 0, Qt.AlignmentFlag.AlignLeft)
-        layout.addStretch(1)
-
-
-class HorizonModsTab(QWidget):
-    """Manage Horizon .hmod packages in a selected Horizon game directory."""
+class RustEditionTab(QWidget):
+    """Launch a user-selected native Rust Edition build without routing through Horizon."""
     def __init__(self, ctx):
         super().__init__()
         self.ctx = ctx
-        root = QVBoxLayout(self); root.setContentsMargins(28, 24, 28, 24); root.setSpacing(12)
-        heading = QHBoxLayout()
-        title = QLabel("Horizon Mods"); title.setObjectName("h1")
-        self.catalog = QPushButton("Official Horizon mod catalog  ↗"); self.catalog.setObjectName("ghost")
-        self.catalog.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(HORIZON_MODS)))
-        heading.addWidget(title); heading.addStretch(1); heading.addWidget(self.catalog)
-        root.addLayout(heading)
-        description = QLabel(
-            "This page uses Horizon's own .hmod format. Java .jar mods and Java mod catalogs do not run here. "
-            "Native Horizon mods can execute code with your user permissions, so install only sources you trust.")
-        description.setObjectName("subtle"); description.setWordWrap(True)
-        root.addWidget(description)
+        self._rust_process = None
+        self._rust_log_path = Path(config.BASE_DIR) / "rust-edition.log"
+        self._rust_monitor = QTimer(self)
+        self._rust_monitor.setInterval(300)
+        self._rust_monitor.timeout.connect(self._check_rust_process)
+        inner = QWidget(); v = QVBoxLayout(inner); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(0)
+        hero = HeroBanner("MINECRAFT: RUST EDITION", launcher_hero_height())
+        hero.set_pixmap(QPixmap(config.resource_path(EDITION_BANNERS["rust"])))
+        v.addWidget(hero)
 
-        folder_row = QHBoxLayout()
-        self.folder = QLineEdit(str(ctx.settings.get("horizon_game_dir", "")))
-        self.folder.setPlaceholderText("Choose the Horizon game folder containing options.txt")
-        choose = QPushButton("Choose game folder…"); choose.clicked.connect(self._choose_folder)
-        folder_row.addWidget(self.folder, 1); folder_row.addWidget(choose)
-        root.addLayout(folder_row)
+        bar = QWidget(); bar.setObjectName("playBar")
+        row = QGridLayout(bar); row.setContentsMargins(24, 12, 24, 12); row.setHorizontalSpacing(14)
+        logo = QLabel(); logo.setPixmap(instance_qicon("grass_block").pixmap(48, 48))
+        info = QVBoxLayout()
+        title = QLabel("Minecraft: Rust Edition"); title.setObjectName("h2")
+        self.status = QLabel(""); self.status.setObjectName("subtle")
+        self.status.setWordWrap(True); self.status.setMaximumWidth(420)
+        info.addWidget(title); info.addWidget(self.status)
+        left = QWidget(); left_row = QHBoxLayout(left); left_row.setContentsMargins(0, 0, 0, 0); left_row.setSpacing(12)
+        left_row.addWidget(logo); left_row.addLayout(info, 1)
+        choose = QPushButton("Choose Rust build…"); choose.setObjectName("ghost")
+        choose.clicked.connect(self._choose)
+        left_row.addWidget(choose)
+        self.play = QPushButton("Play"); self.play.setObjectName("playBtn"); self.play.setFixedSize(220, 48)
+        self.play.setStyleSheet(ui_styles.play_button_style(ui_styles.GREEN, ui_styles.GREEN_DARK))
+        self.play.clicked.connect(self._play)
+        left.setMinimumWidth(250)
+        right = QWidget(); right.setMinimumWidth(250)
+        row.setColumnStretch(0, 1); row.setColumnStretch(2, 1)
+        row.addWidget(left, 0, 0); row.addWidget(self.play, 0, 1, Qt.AlignmentFlag.AlignCenter)
+        row.addWidget(right, 0, 2)
+        v.addWidget(bar)
 
-        self.mods = QListWidget(); root.addWidget(self.mods, 1)
-        buttons = QHBoxLayout()
-        add = QPushButton("Import .hmod…"); add.setObjectName("primary"); add.clicked.connect(self._import_mod)
-        remove = QPushButton("Remove selected"); remove.clicked.connect(self._remove_selected)
-        open_folder_btn = QPushButton("Open mods folder"); open_folder_btn.clicked.connect(self._open_folder)
-        refresh = QPushButton("Refresh"); refresh.clicked.connect(self._refresh)
-        buttons.addWidget(add); buttons.addWidget(remove); buttons.addWidget(open_folder_btn)
-        buttons.addStretch(1); buttons.addWidget(refresh); root.addLayout(buttons)
-        self.status = QLabel("Choose the folder Horizon uses for this instance; CxW never copies Java or game assets.")
-        self.status.setObjectName("subtle"); self.status.setWordWrap(True); root.addWidget(self.status)
-        self.folder.editingFinished.connect(self._save_folder)
-        self.mods.itemChanged.connect(self._toggle_mod)
-        self._refresh()
+        note = QLabel("This page launches the native Rust game without a JVM or Java runtime. The current build is still being expanded toward Minecraft Java Edition 26.3; not all vanilla game systems are implemented yet.")
+        note.setObjectName("subtle"); note.setWordWrap(True); note.setContentsMargins(28, 24, 28, 24)
+        v.addWidget(note); v.addStretch(1)
+        layout = QVBoxLayout(self); layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(scroll_wrap(inner), 1)
+        self._refresh_status()
 
-    def _game_dir(self):
-        value = self.folder.text().strip()
-        return Path(value).expanduser() if value else None
+    def _executable(self):
+        configured = Path(self.ctx.settings.get("rust_edition_executable", "")).expanduser()
+        if configured.is_file():
+            return configured
 
-    def _save_folder(self):
-        path = self._game_dir()
-        self.ctx.settings.set("horizon_game_dir", str(path) if path else "")
-        self.ctx.settings.save()
-        self._refresh()
+        launcher_dir = (Path(sys.executable).resolve().parent if getattr(sys, "frozen", False)
+                        else Path(__file__).resolve().parent)
+        candidates = [
+            launcher_dir / "cxw-minecraft-rust-edition.exe",
+            Path(__file__).resolve().parent / "rust-edition" / "target" / "release"
+            / "cxw-minecraft-rust-edition.exe",
+        ]
+        return next((path for path in candidates if path.is_file()), None)
 
-    def _choose_folder(self):
-        initial = self._game_dir() or horizon_data_dir()
-        path = QFileDialog.getExistingDirectory(self, "Select Horizon game folder", str(initial))
+    def _refresh_status(self):
+        executable = self._executable()
+        self.play.setEnabled(executable is not None and os.name == "nt")
+        if os.name != "nt":
+            self.status.setText("Minecraft: Rust Edition build saat ini ditargetkan untuk Windows.")
+        elif executable:
+            self.status.setText("Native Rust build ready · no JVM required")
+            self.status.setToolTip(str(executable))
+        else:
+            self.status.setText("Native Rust Edition belum dipasang atau dipilih.")
+            self.status.setToolTip("")
+        self.play.setText("Play" if executable and os.name == "nt" else "Not installed")
+
+    def _choose(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Pilih executable Minecraft: Rust Edition", "",
+            "Windows executable (*.exe);;All files (*)")
         if path:
-            self.folder.setText(path)
-            self._save_folder()
+            self.ctx.settings.set("rust_edition_executable", path)
+            self.ctx.settings.save()
+            self._refresh_status()
 
-    def _mods_dir(self):
-        game_dir = self._game_dir()
-        if not game_dir or not (game_dir / "options.txt").is_file():
-            return None
-        return game_dir / "horizon-mods"
-
-    @staticmethod
-    def _manifest(path):
-        with zipfile.ZipFile(path) as archive:
-            raw = archive.read("horizon-mod.toml").decode("utf-8")
-        mod_id = re.search(r'(?m)^\s*id\s*=\s*["\']([a-z0-9_]{1,64})["\']', raw)
-        mod_name = re.search(r'(?m)^\s*name\s*=\s*["\']([^"\']{1,100})["\']', raw)
-        if not mod_id:
-            raise ValueError("Manifest .hmod harus memiliki id yang terdiri dari a-z, 0-9, atau underscore.")
-        return mod_id.group(1), mod_name.group(1) if mod_name else mod_id.group(1)
-
-    def _enabled_path(self):
-        game_dir = self._game_dir()
-        return game_dir / "horizon-mods.txt" if game_dir else None
-
-    def _enabled_ids(self):
-        path = self._enabled_path()
-        if not path or not path.is_file():
-            return set()
-        return {m.group(1) for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
-                if (m := re.match(r"^mod\.([a-z0-9_]+):true$", line.strip()))}
-
-    def _write_enabled(self, ids):
-        path = self._enabled_path()
-        if not path:
+    def _play(self):
+        executable = self._executable()
+        if not executable or os.name != "nt":
+            self._refresh_status()
+            return
+        if self._rust_process is not None and self._rust_process.poll() is None:
+            self.status.setText("Minecraft: Rust Edition is already running.")
             return
         try:
-            other = [line for line in path.read_text(encoding="utf-8").splitlines()
-                     if not re.match(r"^\s*mod\.[a-z0-9_]+:", line)]
-        except OSError:
-            other = []
-        other.extend(f"mod.{mod_id}:true" for mod_id in sorted(ids))
-        path.write_text("\n".join(other) + ("\n" if other else ""), encoding="utf-8")
-
-    def _refresh(self):
-        self.mods.blockSignals(True); self.mods.clear()
-        folder = self._mods_dir()
-        if not folder:
-            self.mods.addItem("Choose the Horizon game folder that contains options.txt.")
-            self.mods.blockSignals(False)
-            return
-        folder.mkdir(parents=True, exist_ok=True)
-        enabled = self._enabled_ids()
-        found = False
-        for package in sorted(folder.glob("*.hmod"), key=lambda p: p.name.casefold()):
-            try:
-                mod_id, name = self._manifest(package)
-            except Exception:
-                mod_id, name = package.stem, package.name
-            item = QListWidgetItem(f"{name}  ·  {package.name}")
-            item.setData(Qt.ItemDataRole.UserRole, (mod_id, str(package)))
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Checked if mod_id in enabled else Qt.CheckState.Unchecked)
-            self.mods.addItem(item); found = True
-        if not found:
-            self.mods.addItem("No .hmod packages installed in this Horizon instance yet.")
-        self.mods.blockSignals(False)
-        self.status.setText(f"Mod folder: {folder} · Installed mods are enabled from this list.")
-
-    def _import_mod(self):
-        folder = self._mods_dir()
-        if not folder:
-            QMessageBox.information(self, "Choose game folder", "Choose the Horizon instance folder containing options.txt first.")
-            return
-        source, _ = QFileDialog.getOpenFileName(self, "Import Horizon mod", str(Path.home()), "Horizon mod (*.hmod)")
-        if not source:
-            return
-        try:
-            mod_id, _name = self._manifest(source)
-            destination = folder / f"{mod_id}.hmod"
-            shutil.copy2(source, destination)
-            enabled = self._enabled_ids(); enabled.add(mod_id); self._write_enabled(enabled)
-            self.status.setText(f"Installed {destination.name}. Restart Horizon to load it.")
-            self._refresh()
-        except Exception as exc:
-            QMessageBox.warning(self, "Horizon mod", f"Could not install this .hmod: {exc}")
-
-    def _toggle_mod(self, item):
-        data = item.data(Qt.ItemDataRole.UserRole)
-        if not data:
-            return
-        mod_id, _path = data
-        enabled = self._enabled_ids()
-        if item.checkState() == Qt.CheckState.Checked:
-            enabled.add(mod_id)
-        else:
-            enabled.discard(mod_id)
-        self._write_enabled(enabled)
-
-    def _remove_selected(self):
-        item = self.mods.currentItem()
-        data = item.data(Qt.ItemDataRole.UserRole) if item else None
-        if not data:
-            return
-        mod_id, path = data
-        answer = QMessageBox.question(self, "Remove Horizon mod", f"Remove {Path(path).name} from this instance?")
-        if answer != QMessageBox.StandardButton.Yes:
-            return
-        try:
-            Path(path).unlink(missing_ok=True)
-            enabled = self._enabled_ids(); enabled.discard(mod_id); self._write_enabled(enabled)
-            self._refresh()
+            self._rust_log_path.parent.mkdir(parents=True, exist_ok=True)
+            with self._rust_log_path.open("w", encoding="utf-8") as game_log:
+                self._rust_process = subprocess.Popen(
+                    [str(executable)], cwd=str(executable.parent),
+                    stdin=subprocess.DEVNULL, stdout=game_log, stderr=subprocess.STDOUT,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    close_fds=True,
+                )
+            self.status.setText("Starting native Rust game…")
+            self.ctx.log.emit(f"[rust-edition] started pid={self._rust_process.pid}: {executable}")
+            self._rust_monitor.start()
         except OSError as exc:
-            QMessageBox.warning(self, "Horizon mod", f"Could not remove the mod: {exc}")
+            self._rust_process = None
+            self.status.setText("Native game could not be started.")
+            QMessageBox.warning(self, "Minecraft: Rust Edition", f"Tidak dapat membuka game: {exc}")
 
-    def _open_folder(self):
-        folder = self._mods_dir()
-        if folder:
-            folder.mkdir(parents=True, exist_ok=True)
-            open_folder(folder)
+    def _check_rust_process(self):
+        process = self._rust_process
+        if process is None:
+            self._rust_monitor.stop()
+            return
+        exit_code = process.poll()
+        if exit_code is None:
+            return
 
+        self._rust_monitor.stop()
+        self._rust_process = None
+        self._refresh_status()
+        if exit_code == 0:
+            self.ctx.log.emit("[rust-edition] game closed normally")
+            return
 
-class HorizonPatchTab(QWidget):
-    def __init__(self):
-        super().__init__()
-        layout = QVBoxLayout(self); layout.setContentsMargins(12, 12, 12, 12)
-        if QWebEngineView is not None:
-            view = QWebEngineView(); view.setUrl(QUrl(HORIZON_RELEASES)); layout.addWidget(view, 1)
-        else:
-            title = QLabel("Horizon Patch Notes"); title.setObjectName("h1")
-            detail = QLabel("Open the official Horizon release notes to see game and mod updates.")
-            detail.setObjectName("subtle")
-            open_notes = QPushButton("Open patch notes  ↗"); open_notes.setObjectName("primary")
-            open_notes.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(HORIZON_RELEASES)))
-            layout.addWidget(title); layout.addWidget(detail); layout.addWidget(open_notes, 0, Qt.AlignmentFlag.AlignLeft)
-            layout.addStretch(1)
+        try:
+            output = self._rust_log_path.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError as exc:
+            output = f"Could not read the Rust game log: {exc}"
+        detail = output[-3000:] if output else "The game exited without writing diagnostic output."
+        self.status.setText(f"Native game exited with code {exit_code}. See the game output log.")
+        self.ctx.log.emit(f"[rust-edition] exit={exit_code}; log={self._rust_log_path}")
+        QMessageBox.warning(
+            self, "Minecraft: Rust Edition could not start",
+            f"The native game exited with code {exit_code}.\n\n"
+            f"Game log: {self._rust_log_path}\n\n{detail}",
+        )
 
-
-# =============================================================== splash
 class SplashScreen(QWidget):
     def __init__(self):
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
@@ -2001,7 +1996,7 @@ class MainWindow(QMainWindow):
         # ---- halaman
         self.stack = QStackedWidget()
         self.home = EditionPage(accent=ui_styles.GREEN_LIGHT)
-        self.home.add_tab("Home", PlayTab(ctx, "home", accent=ui_styles.GREEN_LIGHT))
+        self.home.add_tab("Home", PlayTab(ctx, "home", accent=ui_styles.GREEN))
         self.home.add_tab("News", WhatsNewPage(ctx))
         self.home.add_tab("Java Patch", PatchNotesTab("javaPatchNotes.json"))
         self.home.add_tab("Bedrock Patch", PatchNotesTab("bedrockPatchNotes.json"))
@@ -2018,10 +2013,7 @@ class MainWindow(QMainWindow):
         self.java.add_tab("Mods", ModsTab(ctx))
 
         self.rust = EditionPage("MINECRAFT: RUST EDITION", ui_styles.GREEN_LIGHT)
-        self.rust.add_tab("Play", HorizonPlayTab())
-        self.rust.add_tab("Skins", HorizonSkinsTab())
-        self.rust.add_tab("Mods", HorizonModsTab(ctx))
-        self.rust.add_tab("Patch", HorizonPatchTab())
+        self.rust.add_tab("Play", RustEditionTab(ctx))
 
         self.bedrock = EditionPage("MINECRAFT FOR WINDOWS", ui_styles.GREEN_LIGHT)
         self.bedrock.add_tab("Play", BedrockPlayTab(ctx))
@@ -2050,8 +2042,8 @@ class MainWindow(QMainWindow):
         self.dungeons2 = EditionPage("MINECRAFT DUNGEONS II", ui_styles.GOLD)
         self.dungeons2.add_tab("Play", ExternalEditionTab(
             "Minecraft Dungeons II", "dungeons2-reference.png",
-            "https://www.minecraft.net/en-us/about-dungeons-ii", "1912410",
-            "Opens the Steam edition when installed. The official Minecraft page handles the Microsoft Store and game installation.",
+            "https://www.minecraft.net/en-us/about-dungeons-ii",
+            "Minecraft Dungeons II cannot be launched from CxW Launcher. Use its official store page to install and play the game.",
             ui_styles.GOLD, ui_styles.GOLD_DARK))
         self.dungeons2.add_tab("FAQ", InfoTab(
             "Frequently Asked Questions", "Find platform and gameplay details on the official Minecraft Dungeons II page.",
@@ -2064,8 +2056,8 @@ class MainWindow(QMainWindow):
         self.dungeons = EditionPage("MINECRAFT DUNGEONS", ui_styles.GOLD)
         self.dungeons.add_tab("Play", ExternalEditionTab(
             "Minecraft Dungeons", "dungeons-reference.png",
-            "https://www.minecraft.net/en-us/about-dungeons", "1672970",
-            "Launches the Steam edition when it is installed. Store and account access are managed by the official platform.",
+            "https://www.minecraft.net/en-us/about-dungeons",
+            "Minecraft Dungeons cannot be launched from CxW Launcher. Use its official store page to install and play the game.",
             ui_styles.GOLD, ui_styles.GOLD_DARK))
         self.dungeons.add_tab("DLC", InfoTab(
             "Downloadable content", "Manage Minecraft Dungeons DLC through the platform where the game was purchased."))
@@ -2080,8 +2072,8 @@ class MainWindow(QMainWindow):
         self.legends = EditionPage("MINECRAFT LEGENDS", ui_styles.BLUE)
         self.legends.add_tab("Play", ExternalEditionTab(
             "Minecraft Legends", "legends-reference.png",
-            "https://www.minecraft.net/en-us/about-legends", "1928870",
-            "Launches the Steam edition when it is installed. Store and account access are managed by the official platform.",
+            "https://www.minecraft.net/en-us/about-legends",
+            "Minecraft Legends cannot be launched from CxW Launcher. Use its official store page to install and play the game.",
             ui_styles.BLUE, ui_styles.BLUE_DARK))
         self.legends.add_tab("FAQ", InfoTab(
             "Frequently Asked Questions", "Visit the official Minecraft Legends page for help and game details.",
@@ -2092,6 +2084,7 @@ class MainWindow(QMainWindow):
         self.legends.add_tab("Patch Notes", InfoTab("Patch Notes", "See the official Minecraft Legends news and updates."))
 
         self.settings_page = SettingsPage(ctx)
+        self.settings_page.open_log_requested.connect(lambda: self.stack.setCurrentIndex(7))
         self.log_page = LogPage(ctx)
         self.news_page = WhatsNewPage(ctx)
         for page in (self.home, self.java, self.bedrock, self.dungeons2, self.dungeons, self.legends,
@@ -2099,33 +2092,24 @@ class MainWindow(QMainWindow):
             self.stack.addWidget(page)
 
         # ---- sidebar
-        sidebar = QWidget(); sidebar.setObjectName("sidebar"); sidebar.setFixedWidth(226)
-        sv = QVBoxLayout(sidebar); sv.setContentsMargins(0, 0, 0, 0); sv.setSpacing(0)
-        brand_bar = QWidget(); brand_bar.setObjectName("sidebarBrand")
-        brand_row = QHBoxLayout(brand_bar); brand_row.setContentsMargins(14, 14, 10, 14); brand_row.setSpacing(10)
-        self.brand_icon = QLabel(); self.brand_icon.setFixedSize(40, 40)
-        self.brand_icon.setPixmap(icon("creeper").pixmap(40, 40))
-        brand_copy = QVBoxLayout(); brand_copy.setSpacing(2)
-        self.brand_title = QLabel("CxW Launcher"); self.brand_title.setObjectName("brandTitle")
-        self.brand_caption = QLabel("MINECRAFT GAME HUB"); self.brand_caption.setObjectName("brandCaption")
-        brand_copy.addWidget(self.brand_title); brand_copy.addWidget(self.brand_caption)
-        brand_row.addWidget(self.brand_icon); brand_row.addLayout(brand_copy, 1)
-        sv.addWidget(brand_bar)
+        sidebar = QWidget(); sidebar.setObjectName("sidebar"); sidebar.setFixedWidth(180)
+        sv = QVBoxLayout(sidebar); sv.setContentsMargins(0, 0, 0, 0); sv.setSpacing(3)
         self.profile = QPushButton(); self.profile.setObjectName("profileBtn")
-        self.profile.setIconSize(QSize(38, 38)); self.profile.setIcon(icon("user"))
+        self.profile.setFixedHeight(74)
+        self.profile.setIconSize(QSize(30, 30)); self.profile.setIcon(icon("creeper"))
         self.profile.setCursor(Qt.CursorShape.PointingHandCursor)
         self.profile.clicked.connect(self._profile_menu)
-        sv.addWidget(self.profile); sv.addSpacing(8)
+        sv.addWidget(self.profile)
         self.nav = QButtonGroup(self); self.nav.setExclusive(True)
         self.nav_buttons = []
 
         def nav_btn(text, ic, idx, checked=False):
-            b = QPushButton("  " + text); b.setObjectName("sideBtn"); b.setCheckable(True)
+            b = QPushButton("  " + text.upper()); b.setObjectName("sideBtn"); b.setCheckable(True)
             if ic in {"home", "cube", "windows", "dungeons", "dungeons2", "legends", "news", "settings", "log"}:
                 b.setIcon(icon(ic))
             else:
                 b.setIcon(instance_qicon(ic))
-            b.setIconSize(QSize(30, 30)); b.setMinimumHeight(56)
+            b.setIconSize(QSize(24, 24)); b.setMinimumHeight(56)
             b.setToolTip(text.replace("\n", " "))
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setChecked(checked); self.nav.addButton(b)
@@ -2134,19 +2118,20 @@ class MainWindow(QMainWindow):
             self.nav_buttons.append((b, text))
         nav_btn("Home", "home", 0, True)
         nav_btn("MINECRAFT:\nJava Edition", "grass_block", 1)
-        nav_btn("Minecraft: Rust Edition", "grass_block", 9)
-        nav_btn("Minecraft for Windows", "dirt", 2)
-        nav_btn("Minecraft Dungeons II", "dungeons2", 3)
-        nav_btn("Minecraft Dungeons", "dungeons", 4)
-        nav_btn("Minecraft Legends", "legends", 5)
+        nav_btn("Minecraft:\nRust Edition", "grass_block", 9)
+        nav_btn("Minecraft for\nWindows", "dirt", 2)
+        nav_btn("Minecraft\nDungeons II", "dungeons2", 3)
+        nav_btn("Minecraft\nDungeons", "dungeons", 4)
+        nav_btn("Minecraft\nLegends", "legends", 5)
         sv.addStretch(1)
         nav_btn("What's New", "news", 8)
         nav_btn("Settings", "settings", 6)
-        nav_btn("Game Log", "log", 7)
-        ver = QLabel(f"v{config.APP_VERSION}"); ver.setObjectName("version"); sv.addWidget(ver)
+        version = QLabel(f"v{config.APP_VERSION}"); version.setObjectName("version")
+        sv.addWidget(version)
         self.sidebar = sidebar
         self._sidebar_compact = None
         root.addWidget(sidebar); root.addWidget(self.stack, 1)
+        self.statusBar().hide()
         self.stack.currentChanged.connect(self._apply_accent)
         self._apply_accent(self.stack.currentIndex())
 
@@ -2171,30 +2156,22 @@ class MainWindow(QMainWindow):
         if compact == self._sidebar_compact:
             return
         self._sidebar_compact = compact
-        self.sidebar.setFixedWidth(74 if compact else 226)
-        self.brand_title.setVisible(not compact)
-        self.brand_caption.setVisible(not compact)
+        self.sidebar.setFixedWidth(64 if compact else 180)
         self.profile.setText("" if compact else getattr(self, "_profile_label", "  Belum masuk\n  Klik untuk login"))
         self.profile.setToolTip(getattr(self, "_profile_label", "Akun"))
         for button, label in self.nav_buttons:
-            button.setText("" if compact else "  " + label)
+            button.setText("" if compact else "  " + label.upper())
             button.setStyleSheet("text-align:center;padding-left:0;padding-right:0;" if compact else "")
 
     def _gate_mods(self):
         inst = self.ctx.selected()
-        ok = bool(inst) and inst["loader"].lower() in config.MOD_LOADERS
-        tip = "" if ok else "Tab Mods aktif jika instalasi yang dipilih memakai Fabric, Quilt, Forge, atau NeoForge."
+        ok = bool(inst)
+        tip = "" if ok else "Pilih installation Java untuk mencari atau mengunduh konten."
         self.java.set_tab_enabled("Mods", ok, tip)
 
     def _apply_accent(self, page_index):
-        accents = {
-            0: ui_styles.GREEN_LIGHT, 1: ui_styles.GREEN_LIGHT, 2: ui_styles.GREEN_LIGHT,
-            3: ui_styles.GOLD, 4: ui_styles.GOLD, 5: ui_styles.BLUE,
-            6: ui_styles.GREEN_LIGHT, 7: ui_styles.GREEN_LIGHT, 8: ui_styles.GREEN_LIGHT,
-        }
-        accent = accents.get(page_index, ui_styles.GREEN_LIGHT)
         self.sidebar.setStyleSheet(
-            f"QPushButton#sideBtn:checked{{border-left:4px solid {accent};font-weight:700;}}"
+            "QPushButton#sideBtn:checked{border-left:4px solid #FFFFFF;font-weight:800;}"
         )
 
     def _account_changed(self):
@@ -2290,6 +2267,8 @@ def main():
     launcher_core.patch_subprocess()
     app = QApplication(sys.argv)
     app.setApplicationName(config.APP_NAME)
+    QFontDatabase.addApplicationFont(config.resource_path("assets/fonts/minecraft_ten.ttf"))
+    app.setFont(QFont("Inter", 10))
     app.setStyleSheet(ui_styles.STYLESHEET)
     app.setWindowIcon(icon("creeper"))
     splash = SplashScreen()

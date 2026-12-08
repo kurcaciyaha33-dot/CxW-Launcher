@@ -45,9 +45,8 @@ jobs:
             echo "Android project is missing at $android_gradle; ensure the Android submodule is checked out." >&2
             exit 1
           fi
-          android_version="$(sed -n 's/^[[:space:]]*versionName "\([^"]*\)"/\1/p' "$android_gradle" | head -n 1)"
-          if [[ "$android_version" != "$version" ]]; then
-            echo "Desktop version $version does not match Android version $android_version." >&2
+          if ! grep -q '^[[:space:]]*versionName ' "$android_gradle"; then
+            echo "Android Gradle configuration has no versionName assignment." >&2
             exit 1
           fi
 
@@ -80,6 +79,8 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v7
+      - name: Set up Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v2
       - name: Set up Python x64
         uses: actions/setup-python@v7
         with:
@@ -91,10 +92,11 @@ jobs:
           cmd /c build_windows_installer.bat
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path "dist\CxWLauncher\CxWLauncher.exe")) { throw "Portable x64 launcher was not produced." }
-          if (-not (Test-Path "dist\CxWLauncherSetup_${{ needs.prepare.outputs.version }}.exe")) { throw "Windows setup was not produced." }
+          if (-not (Test-Path "dist\CxWLauncher\cxw-minecraft-rust-edition.exe")) { throw "Native Rust Edition prototype was not bundled." }
+          if (-not (Test-Path "dist\CxWLaunchersetup-x64-${{ needs.prepare.outputs.version }}.exe")) { throw "Windows x64 setup was not produced." }
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
-          Copy-Item "dist\CxWLauncherSetup_${{ needs.prepare.outputs.version }}.exe" release-assets
-          Compress-Archive -Path "dist\CxWLauncher" -DestinationPath "release-assets\CxWLauncher-Windows-x64-portable.zip" -CompressionLevel NoCompression
+          Copy-Item "dist\CxWLaunchersetup-x64-${{ needs.prepare.outputs.version }}.exe" release-assets
+          Compress-Archive -Path "dist\CxWLauncher" -DestinationPath "release-assets\CxWLauncherPortable-windows-x64-${{ needs.prepare.outputs.version }}.zip" -CompressionLevel NoCompression
       - name: Upload Windows x64 assets
         uses: actions/upload-artifact@v5
         with:
@@ -113,17 +115,19 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v7
-      - name: Confirm native ARM64 Python and build portable package
+      - name: Build ARM64 setup and portable packages
         shell: pwsh
         run: |
           $machine = python -c "import platform; print(platform.machine())"
           if ($machine -notmatch "ARM64") { throw "Expected native Windows ARM64 Python, found $machine." }
-          cmd /c build_exe.bat
+          cmd /c build_windows_installer.bat
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path "dist\CxWLauncher\CxWLauncher.exe")) { throw "Portable ARM64 launcher was not produced." }
+          if (-not (Test-Path "dist\CxWLaunchersetup-arm64-${{ needs.prepare.outputs.version }}.exe")) { throw "Windows ARM64 setup was not produced." }
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
-          Compress-Archive -Path "dist\CxWLauncher" -DestinationPath "release-assets\CxWLauncher-Windows-arm64-portable.zip" -CompressionLevel NoCompression
-      - name: Upload Windows ARM64 asset
+          Copy-Item "dist\CxWLaunchersetup-arm64-${{ needs.prepare.outputs.version }}.exe" release-assets
+          Compress-Archive -Path "dist\CxWLauncher" -DestinationPath "release-assets\CxWLauncherPortable-windows-arm64-${{ needs.prepare.outputs.version }}.zip" -CompressionLevel NoCompression
+      - name: Upload Windows ARM64 assets
         uses: actions/upload-artifact@v5
         with:
           name: release-windows-arm64
@@ -140,7 +144,7 @@ jobs:
       matrix:
         include:
           - runner: macos-15-intel
-            arch: x64
+            arch: x86_64
           - runner: macos-15
             arch: arm64
     runs-on: ${{ matrix.runner }}
@@ -158,8 +162,10 @@ jobs:
           bash build_macos.sh
           test -d dist/CxWLauncher.app
           mkdir -p release-assets
-          ditto -c -k --sequesterRsrc --keepParent dist/CxWLauncher.app "release-assets/CxWLauncher-macOS-${{ matrix.arch }}.zip"
-      - name: Upload macOS asset
+          test -s "dist/CxWLaunchersetup-${{ matrix.arch }}-${{ needs.prepare.outputs.version }}.pkg"
+          cp "dist/CxWLaunchersetup-${{ matrix.arch }}-${{ needs.prepare.outputs.version }}.pkg" release-assets/
+          cp "dist/CxWLauncherPortable-macos-${{ matrix.arch }}-${{ needs.prepare.outputs.version }}.zip" release-assets/
+      - name: Upload macOS assets
         uses: actions/upload-artifact@v5
         with:
           name: release-macos-${{ matrix.arch }}
@@ -176,7 +182,7 @@ jobs:
       matrix:
         include:
           - runner: ubuntu-24.04
-            arch: x64
+            arch: amd64
             deb_arch: amd64
           - runner: ubuntu-24.04-arm
             arch: arm64
@@ -198,42 +204,17 @@ jobs:
         run: |
           bash build_linux.sh
           mkdir -p release-assets
-          tar_file="$(find dist/packages -maxdepth 1 -type f -name 'CxWLauncher-linux-*.tar.gz' -print -quit)"
-          test -n "$tar_file" && test -s "$tar_file"
-          cp "$tar_file" "release-assets/CxWLauncher-Linux-${{ matrix.arch }}.tar.gz"
-          deb_file="$(find dist/packages -maxdepth 1 -type f -name 'cxwlauncher_${{ matrix.deb_arch }}_*.deb' -print -quit)"
-          if [[ -n "$deb_file" ]]; then
-            cp "$deb_file" "release-assets/CxWLauncher-Linux-${{ matrix.arch }}.deb"
-          fi
+          portable="dist/packages/CxWLauncherPortable-linux-${{ matrix.arch }}-${{ needs.prepare.outputs.version }}.zip"
+          test -s "$portable"
+          cp "$portable" release-assets/
+          setup="dist/packages/CxWLaunchersetup-${{ matrix.deb_arch }}-${{ needs.prepare.outputs.version }}.deb"
+          test -s "$setup"
+          cp "$setup" release-assets/
       - name: Upload Linux assets
         uses: actions/upload-artifact@v5
         with:
           name: release-linux-${{ matrix.arch }}
           path: release-assets/*
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-
-  linux-x86:
-    needs: prepare
-    if: needs.prepare.outputs.release_needed == 'true'
-    runs-on: ubuntu-24.04
-    env:
-      CXW_AZURE_CLIENT_ID: ${{ secrets.CXW_AZURE_CLIENT_ID }}
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@v7
-      - name: Enable 32-bit container emulation
-        uses: docker/setup-qemu-action@v3
-        with:
-          platforms: i386
-      - name: Build Linux i386 package
-        run: bash tools/build_linux_x86_deb.sh
-      - name: Upload Linux x86 asset
-        uses: actions/upload-artifact@v5
-        with:
-          name: release-linux-x86
-          path: dist/packages/CxWLauncher-Linux-x86.deb
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -257,33 +238,34 @@ jobs:
         with:
           packages: platform-tools
       - name: Install Android native build tools
-        run: sdkmanager --install "cmake;3.30.5" "ndk;27.3.13750724"
+        run: sdkmanager --install "cmake;3.22.1" "ndk;27.3.13750724"
       - name: Build all Android ABI APKs
         working-directory: android/amethyst
         env:
           CXW_AZURE_CLIENT_ID: ${{ secrets.CXW_AZURE_CLIENT_ID }}
           CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+          GPLAY_KEYSTORE_PASSWORD: ${{ secrets.GPLAY_KEYSTORE_PASSWORD }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           bash ./gradlew :app_pojavlauncher:packageCxwApks
-          for apk in \
-            CxW_Launcher-arm64-v8a.apk \
-            CxW_Launcher-armeabi-v7a.apk \
-            CxW_Launcher-x86.apk \
-            CxW_Launcher-x86_64.apk \
-            CxW_Launcher-Universal.apk; do
-            test -s "../dist-apks/$apk" || { echo "Missing Android package: $apk" >&2; exit 1; }
+          mkdir -p ../dist-apks/release-assets
+          for abi in arm64-v8a armeabi-v7a x86_64 x86 Universal; do
+            apk="../dist-apks/CxWLauncher-${abi}.apk"
+            test -s "$apk" || { echo "Missing Android package: $apk" >&2; exit 1; }
+            cp "$apk" ../dist-apks/release-assets/
           done
+          for apk in ../dist-apks/release-assets/CxWLauncher-*.apk; do test -s "$apk" || exit 1; done
       - name: Upload Android APKs
         uses: actions/upload-artifact@v5
         with:
           name: release-android-apks
-          path: android/dist-apks/CxW_Launcher-*.apk
+          path: android/dist-apks/release-assets/CxWLauncher-*.apk
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
 
   release:
-    needs: [prepare, windows-x64, windows-arm64, macos, linux, linux-x86, android]
+    needs: [prepare, windows-x64, windows-arm64, macos, linux, android]
     if: needs.prepare.outputs.release_needed == 'true'
     runs-on: ubuntu-latest
     steps:

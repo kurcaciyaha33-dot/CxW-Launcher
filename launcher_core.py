@@ -248,10 +248,19 @@ def install_optifine(mc_version: str, mc_dir: str, java: str, log) -> str:
                 f.write(chunk)
     ensure_launcher_profiles(mc_dir)
     before = installed_ids(mc_dir)
-    log("Menjalankan installer OptiFine. Jika jendela installer muncul, klik 'Install'.")
-    show = {"coco_show": True} if os.name == "nt" else {}   # coco_show hanya dikenali patch Popen di Windows
-    subprocess.run([java, "-cp", str(jar), "optifine.Installer"], cwd=str(config.CACHE_DIR),
-                   timeout=900, **show)
+    java_gui = Path(java)
+    if os.name == "nt" and java_gui.name.lower() == "java.exe":
+        javaw = java_gui.with_name("javaw.exe")
+        if javaw.is_file():
+            java_gui = javaw
+        else:
+            raise RuntimeError("Runtime Java GUI (javaw.exe) tidak ditemukan untuk membuka installer OptiFine.")
+    log("Membuka installer grafis OptiFine. Klik 'Install' pada jendela installer.")
+    options = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    if os.name == "nt":
+        options["coco_show"] = True  # launcher menyembunyikan proses konsol, javaw menampilkan GUI installer
+    subprocess.run([str(java_gui), "-cp", str(jar), "optifine.Installer"], cwd=str(config.CACHE_DIR),
+                   timeout=900, **options)
     new = [v for v in installed_ids(mc_dir) - before if "optifine" in v.lower()]
     if not new:
         new = [v for v in installed_ids(mc_dir) if v.startswith(mc_version) and "optifine" in v.lower()]
@@ -353,6 +362,24 @@ def bedrock_data_dir():
     if not local:
         return None
     return Path(local) / "Packages" / "Microsoft.MinecraftUWP_8wekyb3d8bbwe" / "LocalState" / "games" / "com.mojang"
+
+
+def bedrock_status() -> dict:
+    """Read the installed Microsoft Store package version without launching the game."""
+    if os.name != "nt":
+        return {"installed": False, "version": "", "message": "Minecraft for Windows hanya tersedia di Windows."}
+    command = ("$app = Get-AppxPackage -Name Microsoft.MinecraftUWP | Select-Object -First 1; "
+               "if ($app) { $app.Version.ToString() }")
+    options = {"capture_output": True, "text": True, "timeout": 10, "check": False}
+    if os.name == "nt":
+        options["creationflags"] = CREATE_NO_WINDOW
+    result = subprocess.run(["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+                             "-Command", command], **options)
+    version = (result.stdout or "").strip().splitlines()
+    if result.returncode == 0 and version:
+        return {"installed": True, "version": version[0],
+                "message": f"Terpasang dari Microsoft Store · versi {version[0]}"}
+    return {"installed": False, "version": "", "message": "Minecraft for Windows belum terpasang dari Microsoft Store."}
 
 
 def launch_bedrock():

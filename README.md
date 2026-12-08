@@ -1,6 +1,6 @@
-# CxW Launcher 2.22.1.0
+# CxW Launcher 2.23.4.1
 
-Minecraft launcher built with PyQt6 and `minecraft-launcher-lib`, with an image-led, Minecraft.net-inspired game library, game-specific colors, editorial news cards, and a prominent play bar. Java Edition is installed and launched using Minecraft version metadata, assets, Java selection, and game commands; it is not a `minecraft://` placeholder. Desktop layout adapts to narrow Windows, macOS, and Linux windows; Android uses the same edition flow and rotates with the device, then opens Java gameplay in sensor landscape.
+CxW Launcher is a desktop Minecraft launcher built with PyQt6 and `minecraft-launcher-lib`. It uses local game banners, a fixed Play bar, Java installations, account profiles, patch notes, and a Modrinth library for mods, modpacks, resource packs, data packs, and shaders.
 
 ## Run from source
 
@@ -9,38 +9,51 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
-Data is stored under `~/.mc_py_launcher/` (settings, accounts, installations, Java downloads, and cache).
+Launcher data is stored under `~/.mc_py_launcher/` (settings, accounts, installations, Java runtimes, and update downloads).
 
-## Accounts
+## Downloads and updates
 
-- **Microsoft**: embed the Azure Application (client) ID during the build by setting `CXW_AZURE_CLIENT_ID`; use a public client with redirect `http://localhost`. The ID is not stored in user Settings.
-- **Ely.by**: username/email and password (2FA format: `password:token`).
-- **Offline**: local username.
+The Settings page checks every GitHub Releases page and selects the highest newer version tagged for the current platform. Release notes can include `#vw-update(windows)`, `#vl-update(linux)`, `#vm-update(macos)`, or `#va-update(android, dibaca ABI nya)`; Android then downloads the APK matching the device ABI, falling back to Universal. Releases without a matching package do not trigger an update.
+
+Published package names:
+
+- Windows: `CxWLaunchersetup-(x64|arm64)-(version).exe` and `CxWLauncherPortable-windows-(x64|arm64)-(version).zip`.
+- Linux/Ubuntu: `CxWLaunchersetup-(amd64|arm64)-(version).deb` and `CxWLauncherPortable-linux-(amd64|arm64)-(version).zip`. The ZIP includes `install_linux.sh`.
+- macOS: `CxWLaunchersetup-(x86_64|arm64)-(version).pkg` and `CxWLauncherPortable-macos-(x86_64|arm64)-(version).zip` containing the `.app` bundle.
+- Android: `CxWLauncher-(arm64-v8a|armeabi-v7a|x86_64|x86).apk` and `CxWLauncher-Universal.apk`.
+
+The public download page is [CxW Launcher downloads](https://kurcaciyaha33-dot.github.io/CxW-Launcher/).
+
+## Accounts and Minecraft for Windows
+
+- Microsoft sign-in uses a public Azure client ID embedded at build time through `CXW_AZURE_CLIENT_ID`.
+- Ely.by and offline profiles are also supported.
+- On Windows, Minecraft for Windows checks the installed Microsoft Store package and launches it only when installed. The Store manages Bedrock installation and version changes.
+- Android exposes Bedrock through the Play Store package: it launches the installed game or opens its store page. Play Store controls updates and does not guarantee a downgrade path.
+
+## Mods and content
+
+The Java Edition Mods page searches Modrinth by Minecraft version and offers Mods, Modpacks, Resource Packs, Data Packs, and Shaders. The Mods category filter includes Adventure, Cursed, Decoration, Economy, Equipment, Food, Game Mechanics, Library, Magic, Management, Minigame, Mobs, Optimization, Social, Storage, Technology, Transportation, Utility, and Worldgen. Downloads go to the selected installation's standard content folder; required mod dependencies are included for mods. Android has the same five content types and writes files to the active Amethyst installation.
+
+OptiFine opens its graphical installer through `javaw.exe` on Windows, without a Python terminal window.
+
+## Minecraft: Rust Edition
+
+CxW no longer starts Horizon or launches a Java game from the Rust Edition page. The `rust-edition/` workspace now has a windowed native 3D prototype with a saved-world menu, separate numbered world saves, generated voxel terrain, movement, mining, stackable inventory, simple crafting, block placement, and a versioned local save for edited blocks, player state, and inventory. Windows x64 packaging builds and includes that prototype; the launcher can also discover a local Cargo release binary. This is not a complete game or Minecraft 26.3-compatible engine: resource loading, multiplayer, and many other systems remain open work.
+
+The verified 26.3 client JAR and a Windows LWJGL OpenGL native library were inspected as behavioral and native-boundary references. Evidence IDs, hashes, observations, and limitations are recorded in [`docs/research/minecraft-java-26-3.md`](docs/research/minecraft-java-26-3.md). No Mojang game code or assets were copied into the Rust workspace.
+
+The feature-by-feature implementation and verification status against [`prompt-rewrite_java-to-rust.md`](prompt-rewrite_java-to-rust.md) is tracked in [`docs/research/minecraft-rust-rewrite-status.md`](docs/research/minecraft-rust-rewrite-status.md).
 
 ## Build packages
 
 | Platform | Command | Output |
 | --- | --- | --- |
-| Windows portable | `build_exe.bat` | `dist\CxWLauncher\CxWLauncher.exe` |
-| Windows custom GUI setup | `build_windows_installer.bat` | `dist\CxWLauncherSetup_<version>.exe` |
-| macOS | `bash build_macos.sh` | `dist/CxWLauncher.app` |
-| Linux x64 / ARM64 | `bash build_linux.sh` | Portable `.tar.gz`, `.sh` installer, and versioned `.deb` when `dpkg-deb` is installed |
-| Linux x86 (i386) | `bash tools/build_linux_x86_deb.sh` | Debian i386 package, built with 32-bit Python and Qt dependencies |
-| Android | `android/amethyst/gradlew.bat :app_pojavlauncher:packageCxwApks` | Four ABI-specific APKs and one universal APK in `android/dist-apks/` |
+| Windows x64/ARM64 | `build_windows_installer.bat` | Setup `.exe` and `build_exe.bat` portable payload |
+| macOS Intel/Apple Silicon | `bash build_macos.sh` | Setup `.pkg` and portable `.zip` with `.app` |
+| Linux amd64/ARM64 | `bash build_linux.sh` | `.deb`, `.zip`, and legacy `.tar.gz` package |
+| Android | `android/amethyst/gradlew :app_pojavlauncher:packageCxwApks` | Four ABI APKs and one universal APK; the task collects them in `android/dist-apks/` |
 
-GitHub Actions builds Windows setup and portable x64/ARM64 packages, macOS Intel/Apple Silicon, Linux i386/x64/ARM64, and all Android ABI APKs. On the default branch, `APP_VERSION` automatically becomes a `v<version>` GitHub Release with curated notes and SHA-256 checksums.
+GitHub Actions builds Windows x64/ARM64, macOS x86_64/arm64, Linux amd64/arm64, and Android ABI packages. Android release APKs require the Actions secret `GPLAY_KEYSTORE_PASSWORD`. Android Settings includes an updater for ABI-tagged GitHub releases. Release notes are stored under `.github/release-notes/`. Add the public Azure Application ID as the Actions secret `CXW_AZURE_CLIENT_ID` to enable Microsoft sign-in in desktop release builds.
 
-Public downloads: [CxW Launcher downloads](https://kurcaciyaha33-dot.github.io/CxW-Launcher/).
-
-For Microsoft sign-in in release builds, add the public Azure Application ID as the repository Actions secret `CXW_AZURE_CLIENT_ID`. If it is absent, Windows builds leave Microsoft sign-in disabled; Android keeps its built-in public client fallback.
-
-Minecraft: Rust Edition is Horizon, an unofficial native rewrite of Java Edition 26.3. CxW opens the official Horizon launcher; Horizon handles its own Microsoft sign-in and its own `.hmod` mods. It requires the user's own Minecraft Java 26.3 installation.
-
-The Linux archive includes `install_linux.sh` for per-user installation. Java downloads automatically only when a Minecraft version needs them; no separate runtime setup app is used. If no Azure ID is embedded, Microsoft sign-in is disabled while Ely.by and offline accounts remain available.
-
-## Notes
-
-- Microsoft, Ely.by, and offline accounts are supported.
-- Modrinth installs save per-instance installed state and fetch required dependencies automatically.
-- Minecraft for Windows opens its installed client through `minecraft://` on Windows.
-- Dungeons and Legends pages can open their Steam editions when installed and link to their official pages.
+CxW Launcher is an independent community project and is not an official Minecraft product.
