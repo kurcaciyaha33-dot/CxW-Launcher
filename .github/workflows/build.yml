@@ -323,7 +323,10 @@ jobs:
       - name: Upload website
         uses: actions/upload-pages-artifact@v5
         with:
+          name: cxw-pages-${{ github.run_id }}-${{ github.run_attempt }}
           path: docs
       - name: Publish download page
         id: deployment
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: cxw-pages-${{ github.run_id }}-${{ github.run_attempt }}
