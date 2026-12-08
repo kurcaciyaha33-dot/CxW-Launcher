@@ -1,4 +1,4 @@
-# CxW Launcher 2.23.4.1
+# CxW Launcher 2.23.7.5
 
 CxW Launcher is a desktop Minecraft launcher built with PyQt6 and `minecraft-launcher-lib`. It uses local game banners, a fixed Play bar, Java installations, account profiles, patch notes, and a Modrinth library for mods, modpacks, resource packs, data packs, and shaders.
 

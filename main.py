@@ -2267,6 +2267,7 @@ def main():
     launcher_core.patch_subprocess()
     app = QApplication(sys.argv)
     app.setApplicationName(config.APP_NAME)
+    app.setApplicationDisplayName(config.APP_NAME)
     QFontDatabase.addApplicationFont(config.resource_path("assets/fonts/minecraft_ten.ttf"))
     app.setFont(QFont("Inter", 10))
     app.setStyleSheet(ui_styles.STYLESHEET)

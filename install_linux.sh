@@ -32,7 +32,7 @@ chmod 0755 "$bin_dir/cxwlauncher"
 cat > "$HOME/.local/share/applications/cxwlauncher.desktop" <<DESKTOP
 [Desktop Entry]
 Name=CxW Launcher
-Comment=Minecraft Launcher
+Comment=CxW Launcher
 Exec=$bin_dir/cxwlauncher
 Icon=cxwlauncher
 Terminal=false
