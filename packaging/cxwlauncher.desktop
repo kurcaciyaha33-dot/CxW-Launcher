@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=CxW Launcher
+Comment=CxW Launcher
+Exec=cxwlauncher
+Icon=cxwlauncher
+Terminal=false
+Type=Application
+Categories=Game;
+StartupNotify=true
+StartupWMClass=CxWLauncher

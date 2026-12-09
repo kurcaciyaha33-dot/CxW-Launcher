@@ -1,0 +1,8 @@
+Package: cxw-launcher
+Version: 2.22.1.0
+Section: games
+Priority: optional
+Architecture: all
+Maintainer: CxW Launcher
+Depends: libgl1, libegl1, libxkbcommon0, libxcb-cursor0, libxcb-icccm4, libxcb-keysyms1, libxcb-shape0, libxcb-xinerama0, libxcb-xkb1, libxkbcommon-x11-0
+Description: Minecraft launcher with Java, Bedrock, and mod support

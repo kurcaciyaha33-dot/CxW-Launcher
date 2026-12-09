@@ -1,0 +1,17 @@
+[package]
+name = "cxw-rust-edition-engine"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Clean-room voxel world and chunk core for CxW Minecraft: Rust Edition"
+
+[lib]
+name = "cxw_rust_edition_engine"
+path = "src/lib.rs"
+
+[[bin]]
+name = "cxw-minecraft-rust-edition"
+path = "src/main.rs"
+
+[dependencies]
+macroquad = "0.4.16"
