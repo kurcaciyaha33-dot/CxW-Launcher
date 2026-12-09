@@ -144,8 +144,6 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v7
-      - name: Set up Rust toolchain
-        uses: actions-rust-lang/setup-rust-toolchain@v2
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
@@ -154,7 +152,6 @@ jobs:
         run: |
           bash build_macos.sh
           test -d dist/CxWLauncher.app
-          test -s dist/CxWLauncher.app/Contents/MacOS/cxw-minecraft-rust-edition
           mkdir -p release-assets
           test -s "dist/CxWLaunchersetup-${{ matrix.arch }}-${{ needs.prepare.outputs.version }}.pkg"
           cp "dist/CxWLaunchersetup-${{ matrix.arch }}-${{ needs.prepare.outputs.version }}.pkg" release-assets/
@@ -187,8 +184,6 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v7
-      - name: Set up Rust toolchain
-        uses: actions-rust-lang/setup-rust-toolchain@v2
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
@@ -199,7 +194,6 @@ jobs:
         shell: bash
         run: |
           bash build_linux.sh
-          test -s dist/CxWLauncher/cxw-minecraft-rust-edition
           mkdir -p release-assets
           portable="dist/packages/CxWLauncherPortable-linux-${{ matrix.arch }}-${{ needs.prepare.outputs.version }}.zip"
           test -s "$portable"
@@ -216,38 +210,9 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-  android:
-    needs: prepare
-    if: needs.prepare.outputs.release_needed == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout source and Android submodule
-        uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - name: Set up Java 17
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-      - name: Build Android APKs
-        working-directory: android/amethyst
-        env:
-          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-          GPLAY_KEYSTORE_PASSWORD: ${{ secrets.GPLAY_KEYSTORE_PASSWORD }}
-        run: ./gradlew --no-daemon :app_pojavlauncher:packageCxwApks
-      - name: Upload Android APKs
-        uses: actions/upload-artifact@v5
-        with:
-          name: release-android
-          path: android/dist-apks/*.apk
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-
 
   release:
-    needs: [prepare, windows-x64, windows-arm64, macos, linux, android]
+    needs: [prepare, windows-x64, windows-arm64, macos, linux]
     if: needs.prepare.outputs.release_needed == 'true'
     runs-on: ubuntu-latest
     steps:
