@@ -11,7 +11,7 @@ const MAGIC: &[u8; 8] = b"CXWRSAVE";
 const SAVE_VERSION: u32 = 1;
 const MAX_SAVED_BLOCK_EDITS: u32 = 2_000_000;
 
-/// A versioned, native save for the clean-room Rust Edition world.
+/// A versioned, native save for the clean-room Rust-rewrite world.
 #[derive(Debug)]
 pub struct GameSave {
     seed: u64,
@@ -56,7 +56,9 @@ impl GameSave {
         let mut magic = [0_u8; 8];
         input.read_exact(&mut magic)?;
         if &magic != MAGIC {
-            return Err(invalid_data("file is not a CxW Rust Edition save"));
+            return Err(invalid_data(
+                "file is not a CxW Java Edition (Rust Rewrite) save",
+            ));
         }
         if read_u32(&mut input)? != SAVE_VERSION {
             return Err(invalid_data("unsupported save version"));

@@ -1,6 +1,6 @@
 # CxW Launcher Android
 
-The Android app is based on the `android/amethyst` source submodule. Its launcher uses a fixed landscape layout, a 250 dp left navigation rail, the CxW dark palette, Minecraft Ten headings, and the Java Edition banner. Its Java, Installations, Mods, Bedrock, and Settings pages follow the desktop launcher structure; Rust is shown as desktop-only, and Dungeons II, Dungeons, and Legends remain disabled.
+The Android app is based on the `android/amethyst` source submodule. Its landscape launcher UI mirrors the desktop layout: the account spinner sits at the top of the 250 dp sidebar, followed by the desktop-order entries Home, Minecraft: Java Edition, Java Edition (Rust Rewrite) (disabled, desktop-only), Minecraft for Windows, Minecraft Dungeons II / Dungeons / Legends (disabled), What's New, Settings, and the version label. The Java page carries the desktop edition tabs (Play · Installations · Realms · Skins · Patch Notes · Mods) under its hero banner, whose "Your next world awaits" promo card hides automatically once a profile exists. Realms, Patch Notes, and What's New open the official Minecraft pages; Skins opens account selection. In-app news/patch-note article rendering and skin preview remain web/account screens rather than the desktop views.
 
 Build all release APK splits from `android/amethyst`:
 
@@ -24,4 +24,4 @@ Initialize the submodule before editing or building Android: `git submodule upda
 
 The Android main navigation and Mods page mirror the desktop layout. Mods, Modpacks, Resource Packs, Data Packs, and Shaders are searched through Modrinth; project files are downloaded into the selected installation's matching content folder. Settings > Update in App checks the highest newer GitHub release tagged for Android or the device ABI, downloads the matching APK, and opens Android's package installer.
 
-Android still cannot run the native Rust Edition engine until a target engine build exists, and Play Store downgrade availability is controlled by Google Play.
+Android still cannot run the native Rust rewrite engine (Minecraft: Java Edition rewritten in Rust, no JVM) until a target engine build exists, and Play Store downgrade availability is controlled by Google Play.

@@ -7,7 +7,7 @@ from PyQt6.QtGui import QIcon
 import config
 
 BG = "#121212"
-SIDEBAR = "#302E2F"
+SIDEBAR = "#232120"
 CARD = "#232323"
 CARD_HOVER = "#2B2B2B"
 TEXT = "#FFFFFF"
@@ -93,13 +93,13 @@ QToolButton#windowMinimize:hover, QToolButton#windowMaximize:hover {{ background
 QToolButton#windowClose:hover {{ background: #C42B1C; }}
 
 QWidget#sidebar {{ background: {SIDEBAR}; border-right: 1px solid #090909; }}
-QPushButton#profileBtn {{ background: {SIDEBAR}; border: 1px solid #090909; text-align: left; padding: 8px 10px;
+QPushButton#profileBtn {{ background: {SIDEBAR}; border: 1px solid #090909; border-bottom: 2px solid #090909; text-align: left; padding: 8px 10px;
     font-size: 13px; }}
-QPushButton#profileBtn:hover {{ background: #3A3839; }}
-QPushButton#sideBtn {{ background: #343233; border: 1px solid #090909; border-left: 4px solid transparent;
+QPushButton#profileBtn:hover {{ background: #35312E; }}
+QPushButton#sideBtn {{ background: #292625; border: 1px solid #090909; border-left: 4px solid transparent;
     text-align: left; padding: 7px 7px; margin: 0; border-radius: 0; font-size: 12px; font-weight: 700; }}
-QPushButton#sideBtn:hover {{ background: #3A3839; }}
-QPushButton#sideBtn:checked {{ background: #3A3839; border-left: 4px solid #FFFFFF; font-weight: 800; }}
+QPushButton#sideBtn:hover {{ background: #35312E; }}
+QPushButton#sideBtn:checked {{ background: #39402C; border-left: 4px solid {GREEN_LIGHT}; font-weight: 800; }}
 QLabel#version {{ color: {SUBTLE}; background: {SIDEBAR}; padding: 3px 8px; font-size: 11px; border-top: 1px solid #090909; }}
 
 QLabel#brand {{ font-size: 14px; font-weight: 800; letter-spacing: 0.5px; color: {TEXT}; }}

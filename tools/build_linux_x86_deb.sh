@@ -19,7 +19,8 @@ apt-get update
 apt-get install -y --no-install-recommends \
   ca-certificates dpkg-dev python3 python3-pip python3-pyqt6 \
   python3-pyqt6.qtsvg python3-pyqt6.qtwebengine python3-numpy python3-requests \
-  libgl1 libegl1 libxkbcommon0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 \
+  libgl1 libegl1 libfontconfig1 libglib2.0-0 libdbus-1-3 libx11-6 libx11-xcb1 \
+  libxcb1 libxkbcommon0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 \
   libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0
 
 version="$(python3 -c 'import config; print(config.APP_VERSION)')"
@@ -54,7 +55,7 @@ Version: ${version}
 Section: games
 Priority: optional
 Architecture: i386
-Depends: python3 (>= 3.11), python3-pyqt6, python3-pyqt6.qtsvg, python3-pyqt6.qtwebengine, python3-numpy, python3-requests, libgl1, libegl1, libxkbcommon0, libxcb-cursor0, libxcb-icccm4, libxcb-keysyms1, libxcb-shape0, libxcb-xinerama0, libxcb-xkb1, libxkbcommon-x11-0
+Depends: python3 (>= 3.11), python3-pyqt6, python3-pyqt6.qtsvg, python3-pyqt6.qtwebengine, python3-numpy, python3-requests, libgl1, libegl1, libfontconfig1, libglib2.0-0t64 | libglib2.0-0, libdbus-1-3, libx11-6, libx11-xcb1, libxcb1, libxkbcommon0, libxcb-cursor0, libxcb-icccm4, libxcb-keysyms1, libxcb-shape0, libxcb-xinerama0, libxcb-xkb1, libxkbcommon-x11-0
 Maintainer: CoCo X Who? <cocoxwho@gmail.com>
 Description: CxW Launcher for 32-bit Intel Linux
  A Minecraft-inspired launcher for Java Edition and other game editions.

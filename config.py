@@ -8,7 +8,16 @@ from pathlib import Path
 
 APP_NAME = "CxW Launcher"
 APP_SUBTITLE = "by CoCo X Who"
-APP_VERSION = "2.23.8.6"
+APP_VERSION = "2.23.9.4"
+
+# Minecraft: Java Edition rewritten in Rust — a native build that runs
+# without a JVM or any Java runtime. (The former working title
+# "Minecraft: Rust Edition" is kept only in historical release notes and
+# in internal identifiers such as the rust-edition/ workspace and the
+# cxw-minecraft-rust-edition binary name, so existing saves and settings
+# keep working.)
+JAVA_RUST_REWRITE_NAME = "Minecraft: Java Edition (Rust Rewrite)"
+JAVA_RUST_REWRITE_SHORT = "Java Edition (Rust Rewrite)"
 LAUNCHER_ID = "CxWLauncher"
 USER_AGENT = f"{LAUNCHER_ID}/{APP_VERSION} (python-minecraft-launcher)"
 
@@ -49,7 +58,11 @@ ACCOUNTS_FILE = BASE_DIR / "accounts.json"
 INSTANCES_FILE = BASE_DIR / "instances.json"
 AUTHLIB_JAR = BASE_DIR / "authlib-injector.jar"
 
-JAVA_VERSIONS = [25, 21, 17, 16, 8]
+# Java majors CxW can auto-download (Eclipse Temurin JRE from Adoptium) and
+# match to a Minecraft version's requirement: 8/11 for old releases and
+# loaders, 16 for 1.17, 17 for 1.18-1.20.4, 21 for 1.20.5+, 25 for the
+# 26.x numbering, 26 reserved for metadata that asks for it.
+JAVA_VERSIONS = [26, 25, 21, 17, 16, 11, 8]
 MOJANG_CONTENT = "https://launchercontent.mojang.com/v2/"
 MODRINTH_API = "https://api.modrinth.com/v2"
 

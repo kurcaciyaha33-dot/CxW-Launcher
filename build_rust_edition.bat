@@ -6,15 +6,15 @@ cargo build --locked --release --package cxw-rust-edition-engine --bin cxw-minec
 if errorlevel 1 goto :err
 if not exist "target\release\cxw-minecraft-rust-edition.exe" goto :err
 popd
-echo Native Rust Edition prototype created.
+echo Native Rust rewrite prototype created.
 exit /b 0
 
 :missing
-echo Rust Cargo is required. Install the stable Rust toolchain to build the Rust Edition prototype.
+echo Rust Cargo is required. Install the stable Rust toolchain to build the Rust rewrite prototype.
 popd
 exit /b 1
 
 :err
 popd
-echo Rust Edition build failed.
+echo Rust rewrite build failed.
 exit /b 1

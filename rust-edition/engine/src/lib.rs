@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
-//! The first clean-room engine milestone for CxW Minecraft: Rust Edition.
+//! The first clean-room engine milestone for CxW's Rust rewrite of
+//! Minecraft: Java Edition — a native build that runs without a JVM.
 //!
 //! This crate provides a deterministic voxel world core. Its terrain algorithm
 //! is an original prototype and does not claim compatibility with Minecraft

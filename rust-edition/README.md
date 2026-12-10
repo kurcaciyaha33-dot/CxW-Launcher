@@ -1,7 +1,8 @@
-# Minecraft: Rust Edition engine workspace
+# Minecraft: Java Edition (Rust Rewrite) — engine workspace
 
-This workspace begins the clean-room native Rust rewrite requested for CxW
-Launcher. Its current functional core includes deterministic voxel chunks,
+This workspace begins the clean-room rewrite of Minecraft: Java Edition in
+Rust requested for CxW Launcher: Java Edition as one native program, with
+no JVM and no Java runtime at run time. Its current functional core includes deterministic voxel chunks,
 block lookup and edits, negative-coordinate mapping, an original heightmap
 generator, player movement/collision, and a native 3D window with mining and
 block placement. A small native start screen offers Continue and Start
@@ -45,5 +46,12 @@ Intel/Apple Silicon. Windows ARM64 and Android do not bundle this game.
 - `Tab`: release or capture the mouse cursor
 - Main menu: click a saved world to load it; `N` creates a new numbered world.
 
-The windowed 3D renderer uses Macroquad 0.4.16. Its native cube drawing and
-`Camera3D` interfaces are documented in the [Macroquad API](https://docs.rs/macroquad/0.4.16/macroquad/).
+The windowed renderer uses [wgpu](https://wgpu.rs/) (Direct3D 12 on
+Windows, Metal on macOS, Vulkan/OpenGL on Linux) with `winit` for the
+window/input and `fontdue` text. It replaced Macroquad/miniquad in
+2.23.9.3: miniquad's OpenGL/WGL path panicked with
+`WGL_ARB_pixel_format is required` on machines whose display adapter
+does not expose that extension (for example Microsoft Hyper-V Video /
+Remote Display Adapter), so the game exited with code 101 before a
+window ever appeared. The same world/player/inventory/save logic in
+the library crate is unchanged.

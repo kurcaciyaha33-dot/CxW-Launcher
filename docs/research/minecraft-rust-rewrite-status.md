@@ -1,4 +1,9 @@
-# Minecraft: Rust Edition rewrite status
+# Minecraft: Java Edition (Rust Rewrite) status
+
+> Naming (2.23.9.3): the target is Minecraft: Java Edition rewritten in
+> Rust and run natively without a JVM. "Rust Edition" in older entries
+> below was the working title for the same rewrite; internal identifiers
+> (`rust-edition/`, `cxw-minecraft-rust-edition`) are unchanged.
 
 This status maps the implementation to the acceptance criteria in
 [`../../prompt-rewrite_java-to-rust.md`](../../prompt-rewrite_java-to-rust.md).
@@ -10,7 +15,9 @@ Minecraft rewrite or compatibility with Java Edition 26.3.
 | Area | Current evidence |
 | --- | --- |
 | Native game executable | Windows x64 Macroquad executable built with `cargo build --release --locked --package cxw-rust-edition-engine --bin cxw-minecraft-rust-edition`. |
-| Launcher UI smoke check | Opened the packaged Windows x64 launcher and visually checked the Java and Rust Edition pages; the sidebar wraps edition labels and both pages place Play below their edition banner. |
+| Launcher UI smoke check | Opened the packaged Windows x64 launcher and visually checked the Java and Java Edition (Rust Rewrite) pages; the sidebar wraps edition labels and both pages place Play below their edition banner. |
+| Launcher naming/UI (2.23.9.3) | Sidebar entry is now "Java Edition (Rust Rewrite)", the page header/hero/title say Minecraft: Java Edition (Rust Rewrite), and the page copy describes Java Edition rewritten in Rust with no JVM. Internal identifiers and the `.cxw` save magic are unchanged. Offscreen 1440×900 screenshots of the renamed page (full-width hero, promo overlay card, Play bar) were compared with the previous layout. |
+| Renderer — wgpu instead of macroquad (2.23.9.3) | The macroquad/miniquad build exited 101 with `WGL_ARB_pixel_format is required` on Hyper-V/Remote-Display hosts (see the native launch check above). `engine/src/main.rs` was rewritten on wgpu + winit (D3D12 on Windows), keeping the library-crate game logic and save format unchanged. `cargo test --locked`: 2 passed; release build succeeds; the new binary opens its window and stays in the render loop on the same host where the old build panicked. Swapchain screenshots could not be captured from the test session, so in-game frame appearance still needs a normal desktop run to confirm. |
 | Native game launch check | Failed on this Windows host before the game window appeared: `WGL_ARB_pixel_format is required` from miniquad. The host exposes Microsoft Hyper-V Video and Microsoft Remote Display adapters; its OpenGL path does not expose the WGL pixel-format extension required by miniquad. The launcher now captures the native process output to `rust-edition.log` and reports nonzero exits. |
 | REA/Ghidra startup analysis | Ghidra 12.2 analyzed the Windows x64 prototype (SHA-256 `c532c3018c767971a851ee7f06ff1c6b7b7c7b5b05a1b1acd076a5d964eff1e6`). The WGL initializer enumerates extensions and calls the panic path when `WGL_ARB_pixel_format` is missing. Evidence: `ev_632693de0aa209ef0221f6f528f321c902224012e3135bbe7956387cdee97aa8` (string inventory), `ev_168b9c860de53ba1989259b9722d6f6d7ea14f720d3186066b859c14903d0c4a` (xref), and `ev_bf5582e758765cb9f42a570e7c85559413dd005b425903f2af275d2ef5d5755b` (function decompilation). |
 | Native start menu | Lists local `.cxw` saves, loads a selected world, and creates a new numbered save path; `N` creates a world. |

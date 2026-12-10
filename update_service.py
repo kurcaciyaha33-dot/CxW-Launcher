@@ -99,12 +99,23 @@ def _asset_rank(name: str, target: str, arch: str, version: str):
         if "macos" in lower and arch in lower and lower.endswith((".pkg", ".dmg", ".zip")):
             return 2
     elif target == "android":
-        if re.fullmatch(rf"cxwlauncher-{re.escape(arch)}\.apk", lower):
+        # Canonical release names are unversioned (packageCxwApks renames to
+        # CxWLauncher-{abi}.apk); also accept manually uploaded versioned
+        # and debug-suffixed APKs so older/local uploads still update.
+        if re.fullmatch(rf"cxwlauncher-{re.escape(arch)}-{v}\.apk", lower):
             return 0
-        if lower == "cxwlauncher-universal.apk":
+        if re.fullmatch(rf"cxwlauncher-{re.escape(arch)}\.apk", lower):
             return 1
-        if lower == f"cxw_launcher-{arch}.apk" or lower == "cxw_launcher-universal.apk":
+        if re.fullmatch(rf"cxwlauncher-universal-{v}\.apk", lower):
             return 2
+        if lower == "cxwlauncher-universal.apk":
+            return 3
+        if re.fullmatch(rf"cxwlauncher-{re.escape(arch)}-{v}-debug\.apk", lower):
+            return 4
+        if re.fullmatch(rf"cxwlauncher-universal-{v}-debug\.apk", lower):
+            return 5
+        if lower == f"cxw_launcher-{arch}.apk" or lower == "cxw_launcher-universal.apk":
+            return 6
     return None
 
 

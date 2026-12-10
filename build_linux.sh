@@ -41,7 +41,7 @@ rm -rf build/CxWLauncher dist/CxWLauncher
   --name CxWLauncher main.py
 
 if ! command -v cargo >/dev/null 2>&1; then
-  echo "The Rust Edition build needs the stable Rust toolchain (cargo)." >&2
+  echo "The Rust rewrite build needs the stable Rust toolchain (cargo)." >&2
   exit 1
 fi
 cargo build --locked --release --manifest-path rust-edition/Cargo.toml \
@@ -80,6 +80,20 @@ if [[ ! -x "$APP_BIN" ]]; then
   echo "CxW Launcher executable not found: $APP_BIN" >&2
   exit 127
 fi
+# Fail loudly (instead of only in the log) when distro libraries are missing,
+# with the exact apt command that installs them.
+MISSING_LIBS="$( { ldd "$APP_BIN" 2>/dev/null; find "$(dirname "$APP_BIN")" -name 'libqxcb.so' -exec ldd {} + 2>/dev/null; } | grep 'not found' | sort -u || true )"
+if [[ -n "$MISSING_LIBS" ]]; then
+  {
+    echo "CxW Launcher cannot start: system libraries are missing:"
+    echo "$MISSING_LIBS"
+    GLIB_PKG="libglib2.0-0"
+    apt-cache show libglib2.0-0t64 >/dev/null 2>&1 && GLIB_PKG="libglib2.0-0t64"
+    echo "Install them with:"
+    echo "  sudo apt update && sudo apt install -y libegl1 libgl1 libfontconfig1 $GLIB_PKG libdbus-1-3 libx11-6 libx11-xcb1 libxcb1 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-x11-0 libxkbcommon0"
+  } | tee -a "$LOG_DIR/launcher.log" >&2
+  exit 1
+fi
 cd /opt/cxw-launcher
 exec "$APP_BIN" "$@" >>"$LOG_DIR/launcher.log" 2>&1
 LAUNCHER
@@ -94,3 +108,7 @@ LAUNCHER
 fi
 
 echo "Linux packages created in dist/packages."
+echo "Install the .deb with apt so dependencies are resolved automatically:"
+echo "  sudo apt install ./dist/packages/CxWLaunchersetup-${arch}-${version}.deb"
+echo "Plain 'dpkg -i' does not install dependencies; repair an unconfigured"
+echo "package left by dpkg -i with:  sudo apt -f install"

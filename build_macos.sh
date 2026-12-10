@@ -28,9 +28,9 @@ QT_QPA_PLATFORM=offscreen "$PYTHON" tools/render_app_icon.py
   --add-data "wallp/dungeons.png:wallp" \
   --add-data "wallp/legends.png:wallp" \
   --name CxWLauncher \
-  --osx-bundle-identifier com.cxw.launcher main.py
+  --osx-bundle-identifier com.cocoxwho.cxwlauncher main.py
 if ! command -v cargo >/dev/null 2>&1; then
-  echo "The Rust Edition build needs the stable Rust toolchain (cargo)." >&2
+  echo "The Rust rewrite build needs the stable Rust toolchain (cargo)." >&2
   exit 1
 fi
 cargo build --locked --release --manifest-path rust-edition/Cargo.toml \

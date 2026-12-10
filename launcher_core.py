@@ -3,6 +3,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import tarfile
@@ -132,23 +133,48 @@ def java_executable_major(executable: str) -> int:
     return int(match.group(2))
 
 
-def adoptium_url(major: int) -> str:
+def adoptium_url(major: int, arch: str = "", kind: str = "jre") -> str:
     os_name = {"Windows": "windows", "Darwin": "mac", "Linux": "linux"}.get(platform.system(), "linux")
-    machine = platform.machine().lower()
-    arch = "aarch64" if machine in ("arm64", "aarch64") and os_name != "windows" else "x64"
+    if not arch:
+        machine = platform.machine().lower().replace(" ", "")
+        arch = "aarch64" if machine in ("arm64", "aarch64") else "x64"
     return (f"https://api.adoptium.net/v3/binary/latest/{major}/ga/{os_name}/{arch}"
-            f"/jre/hotspot/normal/eclipse")
+            f"/{kind}/hotspot/normal/eclipse")
 
 
 def download_java(major: int, progress=None) -> str:
-    """Unduh + ekstrak Eclipse Temurin JRE ke runtimes/java-{major}. progress(done, total, text)."""
+    """Unduh + ekstrak Eclipse Temurin ke runtimes/java-{major}. progress(done, total, text).
+
+    Candidate chain per major: native-arch JRE, native-arch JDK, x64 JRE,
+    x64 JDK. The JDK leg matters: Temurin publishes no JRE build for some
+    majors (Java 16 is JDK-only, so its JRE URL returns 404 and Minecraft
+    1.17 could never auto-install). A JDK archive works for launching the
+    game exactly like a JRE. The x64 leg covers ARM64 hosts with no native
+    build for a major (the x64 build runs under emulation/Rosetta)."""
+    machine = platform.machine().lower().replace(" ", "")
+    arches = ["aarch64", "x64"] if machine in ("arm64", "aarch64") else ["x64"]
+    candidates = [(arch, kind) for arch in arches for kind in ("jre", "jdk")]
+    last_error = None
+    for arch, kind in candidates:
+        try:
+            return _download_java_arch(major, arch, kind, progress)
+        except requests.HTTPError as exc:
+            last_error = exc
+            status = exc.response.status_code if exc.response is not None else None
+            if status == 404 and (arch, kind) != candidates[-1]:
+                continue
+            raise
+    raise last_error  # pragma: no cover - candidates is never empty
+
+
+def _download_java_arch(major: int, arch: str, kind: str = "jre", progress=None) -> str:
     dest = config.RUNTIME_DIR / f"java-{major}"
     tmp = config.RUNTIME_DIR / f".tmp-{major}"
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
     archive = tmp / "runtime.bin"
     try:
-        with requests.get(adoptium_url(major), stream=True, headers=HEADERS, timeout=60) as r:
+        with requests.get(adoptium_url(major, arch, kind), stream=True, headers=HEADERS, timeout=60) as r:
             r.raise_for_status()
             total = int(r.headers.get("Content-Length", 0))
             done = 0
@@ -157,7 +183,8 @@ def download_java(major: int, progress=None) -> str:
                     f.write(chunk)
                     done += len(chunk)
                     if progress:
-                        progress(done, total, f"Mengunduh Java {major}")
+                        label = f"Mengunduh Java {major}" + (" (JDK)" if kind == "jdk" else "")
+                        progress(done, total, label)
         if progress:
             progress(1, 1, f"Mengekstrak Java {major}")
         out = tmp / "extract"
@@ -188,6 +215,12 @@ def download_java(major: int, progress=None) -> str:
 
 
 def heuristic_java_major(mc_version: str) -> int:
+    """Fallback when Mojang metadata has no javaMajorVersion.
+
+    1.16 and older -> 8, 1.17 -> 16, 1.18-1.20.4 -> 17, 1.20.5+ -> 21,
+    26.x numbering -> 25. Java 11 and 26 are also supported download
+    targets (via version metadata or the Settings prefetch button) even
+    though no vanilla version currently maps to them here."""
     m = re.match(r"^1\.(\d+)(?:\.(\d+))?", mc_version)
     if m:
         minor, patch = int(m.group(1)), int(m.group(2) or 0)
@@ -228,40 +261,92 @@ def required_java_major(version_id: str, mc_dir: str, mc_version: str) -> int:
     return heuristic_java_major(mc_version)
 
 
+def _system_java_candidates() -> list:
+    """Existing system JVM launchers, best first (mll's pick, PATH, JAVA_HOME)."""
+    candidates = []
+    try:
+        import minecraft_launcher_lib as mll
+        candidates.append(mll.utils.get_java_executable().replace("javaw.exe", "java.exe"))
+    except Exception:  # noqa: BLE001 - fall back to PATH/JAVA_HOME below
+        pass
+    which = shutil.which("java")
+    if which:
+        candidates.append(which)
+    java_home = os.environ.get("JAVA_HOME", "").strip()
+    if java_home:
+        candidates.append(str(Path(java_home) / "bin" / ("java.exe" if os.name == "nt" else "java")))
+    seen, unique = set(), []
+    for cand in candidates:
+        if cand and cand not in seen:
+            seen.add(cand)
+            unique.append(cand)
+    return unique
+
+
 def resolve_java(required: int, auto_download: bool = True, progress=None) -> str:
+    """Return a java executable whose major exactly matches `required`.
+
+    Order: an already-installed runtime in runtimes/java-{major} (verified
+    by actually running it), then — when auto-download is enabled — a fresh
+    Adoptium download into that folder (wrong-major or broken folders are
+    replaced automatically), then a system JVM with the exact major.
+    """
     target = int(required)
     if target < 8 or target > 99:
         raise RuntimeError(f"Metadata Minecraft meminta versi Java yang tidak valid: {target}.")
+    download_error = None
+
     have = installed_runtimes()
     if target in have:
-        actual = java_executable_major(have[target])
+        try:
+            actual = java_executable_major(have[target])
+        except RuntimeError:
+            actual = None  # broken/unreadable executable inside the folder
         if actual == target:
             return have[target]
-        raise RuntimeError(f"Folder runtime Java {target} berisi Java {actual}. Hapus runtime itu lalu coba lagi.")
+        if auto_download:
+            if progress:
+                detail = f"berisi Java {actual}" if actual is not None else "tidak dapat dijalankan"
+                progress(0, 0, f"Runtime Java {target} {detail}; mengunduh ulang yang sesuai…")
+            shutil.rmtree(config.RUNTIME_DIR / f"java-{target}", ignore_errors=True)
+        # With auto-download off, fall through to the exact system-JVM check
+        # instead of failing outright on the stale folder.
+
     if auto_download:
         try:
             executable = download_java(target, progress)
             actual = java_executable_major(executable)
             if actual != target:
+                shutil.rmtree(config.RUNTIME_DIR / f"java-{target}", ignore_errors=True)
                 raise RuntimeError(f"Java yang diunduh adalah versi {actual}, padahal Minecraft memerlukan Java {target}.")
             return executable
-        except Exception as e:
+        except Exception as exc:  # noqa: BLE001 - reported below if system Java also misses
+            download_error = exc
             if progress:
-                progress(0, 0, f"Unduh Java {target} gagal: {e}")
-    # When automatic downloads are disabled (or failed), accept only a system
-    # JVM with the exact major required by Mojang's version metadata.
-    import minecraft_launcher_lib as mll
-    system_java = mll.utils.get_java_executable().replace("javaw.exe", "java.exe")
-    try:
-        actual = java_executable_major(system_java)
-    except RuntimeError as exc:
-        raise RuntimeError(f"Minecraft {required} memerlukan Java {target}. {exc}") from exc
-    if actual != target:
-        raise RuntimeError(
-            f"Minecraft ini memerlukan Java {target}, tetapi Java sistem adalah Java {actual}. "
-            "Aktifkan Unduh Java Otomatis atau pasang runtime Java yang cocok."
-        )
-    return system_java
+                progress(0, 0, f"Unduh Java {target} gagal: {exc}")
+
+    # Last resort: a system JVM with the exact major Mojang's metadata asks for.
+    system_actual = None
+    for candidate in _system_java_candidates():
+        if not Path(candidate).is_file():
+            continue
+        try:
+            actual = java_executable_major(candidate)
+        except RuntimeError:
+            continue
+        if actual == target:
+            return candidate
+        system_actual = actual
+
+    reasons = [f"Minecraft memerlukan Java {target}."]
+    if download_error is not None:
+        reasons.append(f"Unduh otomatis gagal: {download_error}")
+    elif not auto_download:
+        reasons.append("Unduh Java Otomatis nonaktif.")
+    if system_actual is not None:
+        reasons.append(f"Java sistem yang ditemukan adalah Java {system_actual}.")
+    reasons.append("Aktifkan Unduh Java Otomatis di Settings, unduh semua runtime di sana, atau pasang Java yang sesuai.")
+    raise RuntimeError(" ".join(reasons))
 
 
 # ------------------------------------------------------------ instalasi
@@ -380,13 +465,23 @@ def build_command(inst: dict, account: dict, mc_dir: str, version_id: str, java:
     game_dir = inst.get("game_dir") or str(config.INSTANCES_DIR / inst["id"])
     Path(game_dir).mkdir(parents=True, exist_ok=True)
     ram = int(inst.get("ram_mb", 4096))
+    custom_jvm = []
+    if inst.get("jvm_args"):
+        try:
+            custom_jvm = shlex.split(str(inst["jvm_args"]), posix=os.name != "nt")
+        except ValueError:
+            custom_jvm = str(inst["jvm_args"]).split()
     options = {
         "username": account["username"], "uuid": account["uuid"], "token": account["access_token"],
         "executablePath": java, "gameDirectory": game_dir,
-        "jvmArguments": [f"-Xmx{ram}M", f"-Xms{min(512, ram)}M"] + list(extra_jvm),
+        "jvmArguments": [f"-Xmx{ram}M", f"-Xms{min(512, ram)}M"] + custom_jvm + list(extra_jvm),
         "launcherName": config.LAUNCHER_ID, "launcherVersion": config.APP_VERSION,
     }
-    return mll.command.get_minecraft_command(version_id, mc_dir, options)
+    cmd = mll.command.get_minecraft_command(version_id, mc_dir, options)
+    width, height = inst.get("width"), inst.get("height")
+    if width and height:
+        cmd = [*cmd, "--width", str(int(width)), "--height", str(int(height))]
+    return cmd
 
 
 def ensure_windowed_game(game_dir: str):

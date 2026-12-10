@@ -1,5 +1,11 @@
 # Build Minecraft: Rust Edition — Complete Java-to-Rust Reimplementation
 
+> Naming correction (added in CxW Launcher 2.23.9.3): the product is
+> **Minecraft: Java Edition rewritten in Rust** — the Java Edition game
+> rebuilt in the Rust language and run natively without a JVM. "Rust
+> Edition" below is the original working title; read it as
+> "Minecraft: Java Edition (Rust Rewrite)".
+
 Create a complete native Windows application called **Minecraft: Rust Edition**, developed by **CoCo X Who?**
 
 The goal is to reverse-engineer and independently rebuild Minecraft Java Edition 26.3 using Rust.

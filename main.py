@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PyQt6 import QtSvg  # noqa: F401  (agar plugin SVG ikut ter-bundle PyInstaller)
 from PyQt6.QtCore import QEvent, QObject, QRunnable, QSize, Qt, QThread, QThreadPool, QTimer, QUrl, pyqtSignal
-from PyQt6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QImage, QLinearGradient, QPainter, QPixmap
+from PyQt6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QImage, QIntValidator, QLinearGradient, QPainter, QPixmap
 from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,
                              QFormLayout, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                              QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox,
@@ -174,6 +174,10 @@ class LaunchWorker(QThread):
                   "setProgress": lambda v: self.progress.emit(int(v), self._max)}
 
             def java_for(major):
+                custom = (self.inst.get("java_path") or "").strip()
+                if custom:
+                    self.log.emit(f"Java kustom dari installation (MORE OPTIONS): {custom}")
+                    return custom
                 return launcher_core.resolve_java(major, s.get("auto_download_java"), self._java_progress)
 
             vid = launcher_core.prepare_instance(self.inst, mc_dir, java_for, cb, self.log.emit)
@@ -341,12 +345,18 @@ class Ctx(QObject):
 
 # =============================================================== widget bersama
 HOME_BANNER_SLIDES = [
-    ("Minecraft: Java Edition", "wallp/java.png"),
-    ("Minecraft: Rust Edition", "wallp/rust.png"),
-    ("Minecraft for Windows", "wallp/bedrock.png"),
-    ("Minecraft Dungeons II", "wallp/dungeons2.png"),
-    ("Minecraft Dungeons", "wallp/dungeons.png"),
-    ("Minecraft Legends", "wallp/legends.png"),
+    ("Minecraft: Java Edition", "wallp/java.png",
+     "Create an installation, choose a version, and jump back into your worlds."),
+    ("Minecraft: Java Edition (Rust Rewrite)", "wallp/rust.png",
+     "Minecraft: Java Edition rewritten in Rust — one native executable, no JVM."),
+    ("Minecraft for Windows", "wallp/bedrock.png",
+     "Launched through the official app when it is installed."),
+    ("Minecraft Dungeons II", "wallp/dungeons2.png",
+     "Install and update through its official store client."),
+    ("Minecraft Dungeons", "wallp/dungeons.png",
+     "Install and update through its official store client."),
+    ("Minecraft Legends", "wallp/legends.png",
+     "Install and update through its official store client."),
 ]
 EDITION_BANNERS = {"java": "wallp/java.png", "bedrock": "wallp/bedrock.png",
                     "rust": "wallp/rust.png", "dungeons2": "wallp/dungeons2.png",
@@ -357,14 +367,21 @@ class HeroBanner(QWidget):
     def __init__(self, title="MINECRAFT", height=340, slides=None):
         super().__init__()
         self.pix, self.title = None, title
-        self.slides = [(label, QPixmap(config.resource_path(path))) for label, path in (slides or [])]
+        self.slides = [(slide[0], QPixmap(config.resource_path(slide[1])),
+                        slide[2] if len(slide) > 2 else "") for slide in (slides or [])]
         self.slide_index = 0
+        self._rail_buttons = []
         self.setFixedHeight(height)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         if self.slides:
-            controls = QGridLayout(self); controls.setContentsMargins(18, 0, 18, 14)
+            # Home carousel, modelled on the official launcher: an info card at
+            # the bottom-left of the banner and a thumbnail rail on the right.
+            controls = QGridLayout(self); controls.setContentsMargins(18, 14, 18, 14)
             self.caption = QLabel(title); self.caption.setObjectName("bannerTitle")
-            self.caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.caption.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom)
+            self.caption.setWordWrap(True); self.caption.setMaximumWidth(430)
+            self.caption.setStyleSheet("QLabel#bannerTitle{background:rgba(10,10,10,205);"
+                                       "border:1px solid #000000;padding:12px 16px;}")
             self.previous = QToolButton(); self.previous.setIcon(icon("arrow-left")); self.previous.setToolTip("Banner sebelumnya")
             self.next = QToolButton(); self.next.setIcon(icon("arrow-right")); self.next.setToolTip("Banner berikutnya")
             for button in (self.previous, self.next):
@@ -373,15 +390,50 @@ class HeroBanner(QWidget):
                                      "QToolButton:hover{background:#3C8527;}")
             self.previous.clicked.connect(lambda: self._step(-1))
             self.next.clicked.connect(lambda: self._step(1))
-            controls.addWidget(self.previous, 0, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom)
-            controls.addWidget(self.caption, 0, 0, Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignBottom)
-            controls.addWidget(self.next, 0, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
+            rail = QWidget(); rail.setStyleSheet("background:transparent")
+            rail_lay = QVBoxLayout(rail); rail_lay.setContentsMargins(0, 0, 0, 0); rail_lay.setSpacing(8)
+            for i, (label, pix, _desc) in enumerate(self.slides):
+                thumb_button = QToolButton(); thumb_button.setFixedSize(76, 46)
+                thumb_button.setCursor(Qt.CursorShape.PointingHandCursor)
+                thumb_button.setToolTip(label)
+                thumb_button.setIcon(QIcon(self._thumb(pix))); thumb_button.setIconSize(QSize(76, 46))
+                thumb_button.clicked.connect(lambda _=False, n=i: self._goto_slide(n))
+                rail_lay.addWidget(thumb_button); self._rail_buttons.append(thumb_button)
+            rail_lay.addStretch(1)
+            controls.addWidget(rail, 0, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+            arrows = QWidget(); arrows.setStyleSheet("background:transparent")
+            arrows_lay = QHBoxLayout(arrows); arrows_lay.setContentsMargins(0, 0, 0, 0); arrows_lay.setSpacing(8)
+            arrows_lay.addWidget(self.previous); arrows_lay.addWidget(self.next)
+            controls.addWidget(arrows, 0, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
+            controls.addWidget(self.caption, 0, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom)
+            self._show_slide()
+
+    @staticmethod
+    def _thumb(pix, width=76, height=46):
+        if pix.isNull():
+            return pix
+        scaled = pix.scaled(width, height, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                            Qt.TransformationMode.SmoothTransformation)
+        return scaled.copy((scaled.width() - width) // 2, (scaled.height() - height) // 2, width, height)
+
+    def _goto_slide(self, index):
+        if self.slides:
+            self.slide_index = index
             self._show_slide()
 
     def _show_slide(self):
         if self.slides:
-            self.title, self.pix = self.slides[self.slide_index]
-            self.caption.setText(self.title)
+            self.title, self.pix, desc = self.slides[self.slide_index]
+            text = f"<b>{html.escape(self.title)}</b>"
+            if desc:
+                text += f"<br><span style='font-size:12px;color:#CFCFCF'>{html.escape(desc)}</span>"
+            self.caption.setText(text)
+            for i, button in enumerate(self._rail_buttons):
+                active = i == self.slide_index
+                button.setStyleSheet(
+                    "QToolButton{background:#3C8527;border:2px solid #FFFFFF;padding:0;}" if active
+                    else "QToolButton{background:rgba(18,18,18,170);border:2px solid rgba(0,0,0,170);padding:0;}"
+                         "QToolButton:hover{border-color:#3C8527;}")
             self.update()
 
     def _step(self, direction):
@@ -478,7 +530,7 @@ def launcher_hero_height():
         return 520
     geometry = screen.availableGeometry()
     height = int(geometry.height() * 0.60)
-    width = int((geometry.width() - 250 - 360) / 2.2)
+    width = int((geometry.width() - 250) / 2.2)
     return max(420, min(640, height, width))
 
 
@@ -682,43 +734,113 @@ class InstallationDialog(QDialog):
         super().__init__(parent)
         self.ctx, self.edit = ctx, inst
         self.icon_ref = (inst or {}).get("icon", "grass_block")
-        self.setWindowTitle("Edit Installation" if inst else "New Installation")
-        self.setMinimumWidth(520)
-        form = QFormLayout(); form.setSpacing(10)
-        self.name = QLineEdit((inst or {}).get("name", "")); self.name.setPlaceholderText("Nama instalasi")
+        self.setWindowTitle("Edit installation" if inst else "Create new installation")
+        self.setMinimumWidth(560)
+        content = QWidget()
+        v = QVBoxLayout(content); v.setContentsMargins(28, 22, 28, 22); v.setSpacing(10)
+
+        def field_label(text):
+            lbl = QLabel(text)
+            lbl.setStyleSheet("font-size:10px;font-weight:800;letter-spacing:1px;color:#A0A0A5;")
+            return lbl
+
+        # Layout modelled on the official "Create new installation" page:
+        # centred icon, then NAME / VERSION / GAME DIRECTORY fields stacked
+        # in one column, with MORE OPTIONS collapsed at the bottom.
+        heading = QLabel("Edit installation" if inst else "Create new installation")
+        heading.setObjectName("h2"); heading.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        v.addWidget(heading)
+        self.name = QLineEdit((inst or {}).get("name", ""))
+        self.name.setPlaceholderText("Unnamed installation" if not inst else "Nama instalasi")
         self.icon_btn = QPushButton(); self.icon_btn.setIconSize(QSize(40, 40)); self.icon_btn.setFixedSize(60, 60)
-        self.icon_btn.clicked.connect(self._pick_icon); self._refresh_icon()
-        top = QHBoxLayout(); top.addWidget(self.icon_btn); top.addWidget(self.name, 1)
-        form.addRow("Ikon & nama", top)
-        self.checks = {}
-        crow = QHBoxLayout()
-        for label, key in TYPE_FILTERS:
-            c = QCheckBox(label); c.setChecked(key == "release"); c.toggled.connect(self._fill_versions)
-            self.checks[key] = c; crow.addWidget(c)
-        crow.addStretch(1)
-        form.addRow("Tampilkan", crow)
-        self.version = QComboBox(); form.addRow("Versi", self.version)
+        self.icon_btn.setToolTip("Choose installation icon")
+        self.icon_btn.clicked.connect(self._toggle_icon_grid); self._refresh_icon()
+        icon_row = QHBoxLayout(); icon_row.addStretch(1); icon_row.addWidget(self.icon_btn); icon_row.addStretch(1)
+        v.addLayout(icon_row)
+        # Inline icon grid, expanded under the icon button like the
+        # official dialog, instead of a separate picker window.
+        self.icon_grid = self._build_icon_grid()
+        self.icon_grid.setVisible(False)
+        v.addWidget(self.icon_grid)
+        v.addWidget(field_label("NAME")); v.addWidget(self.name)
+        version_label_row = QHBoxLayout()
+        server_btn = QPushButton("SERVER  ↗"); server_btn.setObjectName("ghost")
+        server_btn.setToolTip("Unduh Minecraft Java server resmi")
+        server_btn.clicked.connect(lambda: QDesktopServices.openUrl(
+            QUrl("https://www.minecraft.net/en-us/download/server")))
+        version_label_row.addWidget(field_label("VERSION")); version_label_row.addStretch(1); version_label_row.addWidget(server_btn)
+        v.addLayout(version_label_row)
+        self.version = QComboBox(); self.version.setMaxVisibleItems(12); v.addWidget(self.version)
+        v.addWidget(field_label("LOADER"))
         self.loader = QComboBox(); self.loader.addItems(config.LOADERS)
         if inst:
             self.loader.setCurrentText(next((l for l in config.LOADERS if l.lower() == inst["loader"].lower()), "Vanilla"))
-        form.addRow("Loader", self.loader)
+        v.addWidget(self.loader)
+        v.addWidget(field_label("GAME DIRECTORY"))
         self.game_dir = QLineEdit((inst or {}).get("game_dir", ""))
-        self.game_dir.setPlaceholderText("Kosong = folder otomatis per-instalasi")
-        browse = QPushButton("Browse..."); browse.clicked.connect(self._browse)
+        self.game_dir.setPlaceholderText("<Use default directory> — kosong = otomatis per-instalasi")
+        browse = QPushButton("BROWSE"); browse.clicked.connect(self._browse)
         gd = QHBoxLayout(); gd.addWidget(self.game_dir, 1); gd.addWidget(browse)
-        form.addRow("Folder game", gd)
+        v.addLayout(gd)
+        v.addWidget(field_label("RESOLUTION"))
+        self.res_width = QLineEdit(str((inst or {}).get("width") or ""))
+        self.res_width.setPlaceholderText("<854>"); self.res_width.setValidator(QIntValidator(320, 7680))
+        self.res_height = QLineEdit(str((inst or {}).get("height") or ""))
+        self.res_height.setPlaceholderText("<480>"); self.res_height.setValidator(QIntValidator(240, 4320))
+        self.res_preset = QComboBox()
+        self.res_preset.addItems(["Custom", "854 × 480", "1280 × 720", "1920 × 1080", "800 × 600"])
+        self.res_preset.currentIndexChanged.connect(self._apply_res_preset)
+        res_row = QHBoxLayout(); res_row.setSpacing(8)
+        res_row.addWidget(self.res_preset)
+        res_row.addWidget(self.res_width, 1); res_row.addWidget(QLabel("×")); res_row.addWidget(self.res_height, 1)
+        res_row.addStretch(1)
+        v.addLayout(res_row)
+        self._init_res_preset(inst)
+        # MORE OPTIONS (official wording/behaviour): Java executable, JVM
+        # arguments, and CxW's RAM slider live in the collapsible section.
+        more_box = QWidget(); more_lay = QVBoxLayout(more_box); more_lay.setContentsMargins(0, 0, 0, 0); more_lay.setSpacing(8)
+        more_lay.addWidget(field_label("JAVA EXECUTABLE"))
+        self.java_path = QLineEdit((inst or {}).get("java_path", ""))
+        self.java_path.setPlaceholderText("<Use auto-downloaded Java runtime>")
+        java_browse = QPushButton("BROWSE"); java_browse.clicked.connect(self._browse_java)
+        java_row = QHBoxLayout(); java_row.addWidget(self.java_path, 1); java_row.addWidget(java_browse)
+        more_lay.addLayout(java_row)
+        more_lay.addWidget(field_label("JVM ARGUMENTS"))
+        self.jvm_args = QLineEdit((inst or {}).get("jvm_args", ""))
+        self.jvm_args.setPlaceholderText("<Use default JVM arguments>")
+        self.jvm_args.setToolTip("Contoh: -XX:+UseCompactObjectHeaders (hanya Java 25/26). Argument kosong memakai default launcher.")
+        more_lay.addWidget(self.jvm_args)
         self.ram = QSlider(Qt.Orientation.Horizontal); self.ram.setRange(1024, 32768); self.ram.setSingleStep(512)
         self.ram.setPageStep(1024)
         self.ram.setValue(int((inst or {}).get("ram_mb", ctx.settings.get("default_ram_mb"))))
         self.ram_lbl = QLabel(); self.ram.valueChanged.connect(self._ram_changed); self._ram_changed()
         rr = QHBoxLayout(); rr.addWidget(self.ram, 1); rr.addWidget(self.ram_lbl)
-        form.addRow("RAM (-Xmx)", rr)
-        self.status = QLabel("Memuat daftar versi..."); self.status.setObjectName("subtle")
-        self.save = QPushButton("Save" if inst else "Create"); self.save.setObjectName("primary")
+        more_lay.addWidget(field_label("RAM (-Xmx)")); more_lay.addLayout(rr)
+        self.more_btn = QPushButton("LESS OPTIONS  ∧" if inst else "MORE OPTIONS  ▾")
+        self.more_btn.setObjectName("ghost"); self.more_btn.setCheckable(True); self.more_btn.setChecked(bool(inst))
+        self.more_btn.setToolTip("Be careful, changing these options may cause the installation to malfunction")
+        self.more_btn.toggled.connect(self._toggle_more_options)
+        more_box.setVisible(bool(inst))
+        self.more_box = more_box
+        more_row = QHBoxLayout(); more_row.addStretch(1); more_row.addWidget(self.more_btn)
+        v.addLayout(more_row); v.addWidget(more_box)
+        self.status = QLabel("Memuat daftar versi..."); self.status.setObjectName("subtle"); self.status.setWordWrap(True)
+        self.save = QPushButton("Save" if inst else "Install"); self.save.setObjectName("primary")
         self.save.clicked.connect(self._save)
         cancel = QPushButton("Cancel"); cancel.clicked.connect(self.reject)
         btns = QHBoxLayout(); btns.addWidget(self.status, 1); btns.addWidget(cancel); btns.addWidget(self.save)
-        v = QVBoxLayout(self); v.addLayout(form); v.addSpacing(8); v.addLayout(btns)
+        v.addLayout(btns)
+        self.launch_after_chk = QCheckBox("Launch after install")
+        self.launch_after_chk.setChecked(True); self.launch_after_chk.setVisible(not inst)
+        launch_row = QHBoxLayout(); launch_row.addStretch(1); launch_row.addWidget(self.launch_after_chk)
+        v.addLayout(launch_row)
+        # Scrollable content so expanding the icon grid + MORE OPTIONS
+        # cannot push the buttons off small screens.
+        dialog_scroll = QScrollArea(); dialog_scroll.setWidgetResizable(True)
+        dialog_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        dialog_scroll.setWidget(content)
+        outer = QVBoxLayout(self); outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(dialog_scroll)
         if VERSION_CACHE["list"]:
             self._fill_versions()
         else:
@@ -730,16 +852,104 @@ class InstallationDialog(QDialog):
         self._fill_versions()
 
     def _fill_versions(self):
+        # Official-style dropdown: friendly Latest entries first, then every
+        # version prefixed by its type ("release 26.4", "snapshot ...").
         lst = VERSION_CACHE["list"] or []
-        allowed = {k for k, c in self.checks.items() if c.isChecked()}
-        keep = self.version.currentText() or (self.edit or {}).get("version", "")
+        keep = self.version.currentData() or (self.edit or {}).get("version", "")
         self.version.clear()
+        latest_release = next((v["id"] for v in lst if v["type"] == "release"), None)
+        latest_snapshot = next((v["id"] for v in lst if v["type"] == "snapshot"), None)
+        if latest_release:
+            self.version.addItem(f"Latest release ({latest_release})", latest_release)
+        if latest_snapshot:
+            self.version.addItem(f"Latest snapshot ({latest_snapshot})", latest_snapshot)
         for v in lst:
-            if v["type"] in allowed or v["id"] == (self.edit or {}).get("version"):
-                self.version.addItem(v["id"])
+            self.version.addItem(f"{v['type']} {v['id']}", v["id"])
         if keep:
-            self.version.setCurrentText(keep)
+            idx = self.version.findData(keep)
+            if idx >= 0:
+                self.version.setCurrentIndex(idx)
         self.status.setText(f"{self.version.count()} versi tersedia" if lst else "Daftar versi kosong")
+
+    def _toggle_more_options(self, checked):
+        self.more_box.setVisible(checked)
+        self.more_btn.setText("LESS OPTIONS  ∧" if checked else "MORE OPTIONS  ▾")
+
+    def _init_res_preset(self, inst):
+        width = str((inst or {}).get("width") or "")
+        height = str((inst or {}).get("height") or "")
+        label = f"{width} × {height}" if width and height else ""
+        idx = self.res_preset.findText(label) if label else -1
+        self.res_preset.setCurrentIndex(idx if idx >= 0 else 0)
+
+    def _apply_res_preset(self, index):
+        if index <= 0:
+            return
+        match = re.match(r"(\d+)\s*×\s*(\d+)", self.res_preset.itemText(index))
+        if not match:
+            return
+        self.res_width.blockSignals(True); self.res_height.blockSignals(True)
+        self.res_width.setText(match.group(1)); self.res_height.setText(match.group(2))
+        self.res_width.blockSignals(False); self.res_height.blockSignals(False)
+
+    def _browse_java(self):
+        filters = "Windows executable (*.exe);;All files (*)" if os.name == "nt" else "All files (*)"
+        p, _ = QFileDialog.getOpenFileName(self, "Pilih Java executable", self.java_path.text(), filters)
+        if p:
+            self.java_path.setText(p)
+
+    def _build_icon_grid(self):
+        host = QWidget(); grid = QGridLayout(host)
+        grid.setContentsMargins(6, 6, 6, 6); grid.setSpacing(5)
+        add = QToolButton(); add.setText("+"); add.setFixedSize(44, 44)
+        add.setToolTip("Add a custom icon (saved as 32 × 32 PNG)")
+        add.setStyleSheet("QToolButton{background:#3C8527;border:2px solid #1D4D13;font-size:30px;font-weight:700;}"
+                          "QToolButton:hover{background:#52A535;}")
+        add.clicked.connect(self._custom_icon)
+        grid.addWidget(add, 0, 0)
+        for i, name in enumerate(ui_styles.list_instance_icons()):
+            label = os.path.basename(name).replace("_", " ").replace(".png", "").title()
+            b = QToolButton(); b.setIcon(instance_qicon(name)); b.setIconSize(QSize(32, 32))
+            b.setFixedSize(44, 44); b.setToolTip(label)
+            b.clicked.connect(lambda _=False, n=name: self._pick_icon_from_grid(n))
+            grid.addWidget(b, (i + 1) // 10, (i + 1) % 10)
+        scroll = QScrollArea(); scroll.setWidgetResizable(True)
+        scroll.setFixedHeight(300)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(host)
+        return scroll
+
+    def _toggle_icon_grid(self):
+        self.icon_grid.setVisible(not self.icon_grid.isVisible())
+
+    def _pick_icon_from_grid(self, name):
+        self.icon_ref = name
+        self._refresh_icon()
+        self.icon_grid.hide()
+
+    def _custom_icon(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Add a custom icon", "", "Images (*.png *.jpg *.jpeg *.bmp *.webp *.ico)")
+        if not path:
+            return
+        image = QImage(path)
+        if image.isNull():
+            QMessageBox.warning(self, "Invalid image", "This image could not be opened.")
+            return
+        fitted = image.scaled(32, 32, Qt.AspectRatioMode.KeepAspectRatio,
+                              Qt.TransformationMode.FastTransformation)
+        canvas = QImage(32, 32, QImage.Format.Format_ARGB32)
+        canvas.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(canvas)
+        painter.drawImage((32 - fitted.width()) // 2, (32 - fitted.height()) // 2, fitted)
+        painter.end()
+        config.ensure_dirs()
+        stem = re.sub(r"[^A-Za-z0-9_-]+", "-", Path(path).stem).strip("-")[:32] or "icon"
+        destination = config.CUSTOM_ICONS_DIR / f"{stem}-{os.urandom(4).hex()}.png"
+        if not canvas.save(str(destination), "PNG"):
+            QMessageBox.warning(self, "Could not save", "The 32 × 32 icon could not be saved.")
+            return
+        self._pick_icon_from_grid(str(destination))
 
     def _ram_changed(self):
         self.ram_lbl.setText(f"{self.ram.value() / 1024:.1f} GB")
@@ -747,19 +957,20 @@ class InstallationDialog(QDialog):
     def _refresh_icon(self):
         self.icon_btn.setIcon(instance_qicon(self.icon_ref))
 
-    def _pick_icon(self):
-        d = IconPicker(self)
-        if d.exec() and d.choice:
-            self.icon_ref = d.choice
-            self._refresh_icon()
-
     def _browse(self):
         p = QFileDialog.getExistingDirectory(self, "Pilih folder game")
         if p:
             self.game_dir.setText(p)
 
     def _save(self):
-        name, ver = self.name.text().strip(), self.version.currentText()
+        name = self.name.text().strip()
+        ver = self.version.currentData() or self.version.currentText().strip()
+        if ver and not self.version.currentData():
+            # Fallback for typed/friendly labels: "Latest release (26.4)" / "release 26.4".
+            if "(" in ver:
+                ver = ver[ver.rindex("(") + 1:].rstrip(")")
+            elif " " in ver:
+                ver = ver.rsplit(" ", 1)[-1]
         if not ver:
             self.status.setText("Pilih versi Minecraft dulu.")
             return
@@ -771,6 +982,24 @@ class InstallationDialog(QDialog):
             inst.pop("installed_id", None)       # versi/loader berubah -> pasang ulang saat Play
         inst.update(name=name, icon=self.icon_ref, version=ver, loader=loader,
                     game_dir=self.game_dir.text().strip(), ram_mb=self.ram.value())
+        try:
+            width, height = int(self.res_width.text()), int(self.res_height.text())
+        except ValueError:
+            width = height = None
+        if width and height:
+            inst.update(width=width, height=height)
+        else:
+            inst.pop("width", None); inst.pop("height", None)
+        java_path = self.java_path.text().strip()
+        if java_path:
+            inst["java_path"] = java_path
+        else:
+            inst.pop("java_path", None)
+        jvm_args = self.jvm_args.text().strip()
+        if jvm_args:
+            inst["jvm_args"] = jvm_args
+        else:
+            inst.pop("jvm_args", None)
         self.result_instance = inst
         self.accept()
 
@@ -780,6 +1009,8 @@ def new_instance(ctx, parent):
     d = InstallationDialog(ctx, None, parent)
     if d.exec():
         ctx.add_instance(d.result_instance)
+        if d.launch_after_chk.isChecked():
+            ctx.launch(d.result_instance)
 
 
 def edit_instance(ctx, inst, parent):
@@ -813,6 +1044,7 @@ class PlayTab(QWidget):
                  accent_edge=ui_styles.GREEN_DARK):
         super().__init__()
         self.ctx, self.edition = ctx, edition
+        self.promo = None
         inner = QWidget(); v = QVBoxLayout(inner); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(0)
         if edition == "home":
             self.hero = HeroBanner("MINECRAFT", launcher_hero_height(), HOME_BANNER_SLIDES)
@@ -820,20 +1052,32 @@ class PlayTab(QWidget):
             self.hero = HeroBanner("MINECRAFT", launcher_hero_height())
             banner = EDITION_BANNERS.get(edition, EDITION_BANNERS["java"])
             self.hero.set_pixmap(QPixmap(config.resource_path(banner)))
-        showcase = QWidget(); showcase_row = QHBoxLayout(showcase)
-        showcase_row.setContentsMargins(0, 0, 0, 0); showcase_row.setSpacing(0)
-        showcase_row.addWidget(self.hero, 1)
+        # Full-width hero like the official launcher; the promo card floats
+        # over its top-right corner instead of shrinking the banner.
+        showcase = QWidget(); showcase_lay = QGridLayout(showcase)
+        showcase_lay.setContentsMargins(0, 0, 0, 0); showcase_lay.setSpacing(0)
+        showcase_lay.addWidget(self.hero, 0, 0)
         if edition == "java":
-            promo = QFrame(); promo.setObjectName("heroPromo"); promo.setFixedWidth(360)
-            pv = QVBoxLayout(promo); pv.setContentsMargins(28, 26, 28, 24); pv.setSpacing(12)
+            promo = QFrame(); promo.setObjectName("heroPromo"); promo.setFixedWidth(300)
+            promo.setFrameShape(QFrame.Shape.StyledPanel)
+            promo.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            pv = QVBoxLayout(promo); pv.setContentsMargins(22, 20, 22, 18); pv.setSpacing(10)
             label = QLabel("MINECRAFT: JAVA EDITION"); label.setObjectName("promoEyebrow")
             title = QLabel("Your next world awaits"); title.setObjectName("h2"); title.setWordWrap(True)
             detail = QLabel("Create an installation, choose a version, and jump back into your worlds.")
             detail.setObjectName("subtle"); detail.setWordWrap(True)
             create = QPushButton("NEW INSTALLATION"); create.setObjectName("primary")
             create.clicked.connect(lambda: new_instance(ctx, self.window()))
-            pv.addWidget(label); pv.addWidget(title); pv.addWidget(detail); pv.addStretch(1); pv.addWidget(create)
-            showcase_row.addWidget(promo)
+            pv.addWidget(label); pv.addWidget(title); pv.addWidget(detail); pv.addWidget(create)
+            self.promo = promo
+            # NOTE: do not setStyleSheet("background:transparent") on the
+            # overlay — a widget-local sheet cascades to children and would
+            # erase the promo card/button backgrounds. The app-wide
+            # QWidget rule already leaves it transparent.
+            overlay = QWidget()
+            overlay_lay = QHBoxLayout(overlay); overlay_lay.setContentsMargins(16, 16, 16, 0); overlay_lay.setSpacing(0)
+            overlay_lay.addStretch(1); overlay_lay.addWidget(promo)
+            showcase_lay.addWidget(overlay, 0, 0, Qt.AlignmentFlag.AlignTop)
         v.addWidget(showcase)
         bar = QWidget(); bar.setObjectName("playBar")
         bv = QVBoxLayout(bar); bv.setContentsMargins(24, 12, 24, 12); bv.setSpacing(6)
@@ -845,7 +1089,7 @@ class PlayTab(QWidget):
         left = QWidget(); left_row = QHBoxLayout(left); left_row.setContentsMargins(0, 0, 0, 0); left_row.setSpacing(10)
         left_row.addWidget(self.icon_lbl); left_row.addWidget(self.combo, 1); left_row.addWidget(self.new_btn)
         left.setMinimumWidth(250)
-        self.play = QPushButton("Play"); self.play.setObjectName("playBtn"); self.play.setFixedSize(220, 48)
+        self.play = QPushButton("Play"); self.play.setObjectName("playBtn"); self.play.setFixedSize(260, 48)
         self.play.setStyleSheet(ui_styles.play_button_style(accent, accent_edge))
         self.play.setIcon(QIcon()); self.play.setIconSize(QSize(1, 1))
         self.play.setCursor(Qt.CursorShape.PointingHandCursor); self.play.clicked.connect(self._play)
@@ -866,6 +1110,26 @@ class PlayTab(QWidget):
         row.addWidget(right, 0, 2)
         bv.addLayout(row)
         v.addWidget(bar)
+        if edition == "java":
+            # Platform / edition info strip below the hero, as on the
+            # official Java Edition Play page.
+            info = QWidget(); il = QHBoxLayout(info); il.setContentsMargins(24, 18, 24, 4); il.setSpacing(24)
+            platforms = QLabel("Windows PC\nmacOS (Java Edition only)\nLinux (Java Edition only)\n\n"
+                               "Java Edition installs with its version-specific libraries and Java runtime — "
+                               "plus Modrinth mods, modpacks, resource packs, data packs, and shaders.")
+            platforms.setObjectName("subtle"); platforms.setWordWrap(True)
+            included = QFrame(); included.setObjectName("heroPromo"); included.setFixedWidth(320)
+            included.setFrameShape(QFrame.Shape.StyledPanel)
+            included.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            included.setStyleSheet("QFrame#heroPromo{border:1px solid #52A535;}")
+            iv = QVBoxLayout(included); iv.setContentsMargins(16, 12, 16, 12); iv.setSpacing(6)
+            inc_title = QLabel("CxW Launcher"); inc_title.setObjectName("newsTitle")
+            inc_body = QLabel("What's included:\n• Minecraft: Java Edition installs\n"
+                              "• Java Edition (Rust Rewrite) — no JVM\n• Microsoft, Ely.by & offline accounts")
+            inc_body.setObjectName("subtle"); inc_body.setWordWrap(True)
+            iv.addWidget(inc_title); iv.addWidget(inc_body)
+            il.addWidget(platforms, 1); il.addWidget(included, 0, Qt.AlignmentFlag.AlignTop)
+            v.addWidget(info)
         if extra_notice:
             n = QLabel(extra_notice); n.setObjectName("subtle"); n.setWordWrap(True)
             n.setContentsMargins(24, 12, 24, 0); v.addWidget(n)
@@ -897,6 +1161,10 @@ class PlayTab(QWidget):
         has = bool(c.instances)
         self.combo.setVisible(has); self.new_btn.setVisible(not has); self.more.setVisible(has)
         self.play.setEnabled(has and not c.busy)
+        # The "Your next world awaits" promo is only for first run: once an
+        # installation exists it is removed from the banner automatically.
+        if self.promo is not None:
+            self.promo.setVisible(not has)
 
     def _combo_changed(self, i):
         iid = self.combo.itemData(i)
@@ -998,32 +1266,49 @@ class InstallationsTab(QWidget):
         super().__init__()
         self.ctx = ctx
         v = QVBoxLayout(self); v.setContentsMargins(24, 18, 24, 18); v.setSpacing(12)
-        top = QHBoxLayout()
-        h = QLabel("Installations"); h.setObjectName("h2")
-        add = QPushButton("+  New Installation"); add.setObjectName("primary")
-        add.clicked.connect(lambda: new_instance(ctx, self.window()))
-        top.addWidget(h); top.addStretch(1); top.addWidget(add)
+        # Header modelled on the official Installations page: SEARCH field,
+        # SORT BY dropdown, and VERSIONS checkboxes on one row.
+        def tiny_label(text):
+            lbl = QLabel(text)
+            lbl.setStyleSheet("font-size:10px;font-weight:800;letter-spacing:1px;color:#A0A0A5;")
+            return lbl
+
+        top = QHBoxLayout(); top.setSpacing(20)
+        search_box = QVBoxLayout(); search_box.setSpacing(4)
+        self.search = QLineEdit(); self.search.setPlaceholderText("Installation name"); self.search.setFixedWidth(340)
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self.rebuild)
+        search_box.addWidget(tiny_label("SEARCH")); search_box.addWidget(self.search)
+        top.addLayout(search_box)
+        sort_box = QVBoxLayout(); sort_box.setSpacing(4)
         self.sort_order = QComboBox()
+        self.sort_order.addItem("Name", "name")
         self.sort_order.addItem("Last played", "last_played")
         self.sort_order.addItem("Recently added", "created")
-        self.sort_order.addItem("Name", "name")
         self.sort_order.currentIndexChanged.connect(self.rebuild)
-        top.insertWidget(1, self.sort_order)
+        sort_box.addWidget(tiny_label("SORT BY")); sort_box.addWidget(self.sort_order)
+        top.addLayout(sort_box)
+        versions_box = QVBoxLayout(); versions_box.setSpacing(4)
+        self.ver_checks = {}
+        ver_row = QHBoxLayout(); ver_row.setSpacing(14)
+        for label, key in (("Releases", "release"), ("Snapshots", "snapshot"), ("Modded", "modded")):
+            check = QCheckBox(label); check.setChecked(True); check.toggled.connect(self.rebuild)
+            self.ver_checks[key] = check; ver_row.addWidget(check)
+        versions_box.addWidget(tiny_label("VERSIONS")); versions_box.addLayout(ver_row)
+        top.addLayout(versions_box)
+        top.addStretch(1)
 
         filter_row = QHBoxLayout(); filter_row.setSpacing(8)
-        self.filter_group = QButtonGroup(self); self.filter_group.setExclusive(True)
-        self.filters = {}
-        for label, key in (("All", "all"), ("Latest Release", "release"),
-                           ("Snapshots", "snapshot"), ("Modded", "modded")):
-            button = QPushButton(label); button.setObjectName("libraryTab"); button.setCheckable(True)
-            button.clicked.connect(self.rebuild)
-            self.filter_group.addButton(button); self.filters[key] = button
-            filter_row.addWidget(button)
-        self.filters["all"].setChecked(True)
+        add = QPushButton("New installation"); add.setFixedWidth(190)
+        add.setStyleSheet("QPushButton{background:#D9D9D9;color:#111111;border:1px solid #BFBFBF;border-radius:2px;padding:6px 14px;}"
+                          "QPushButton:hover{background:#FFFFFF;} QPushButton:pressed{background:#C8C8C8;}")
+        add.clicked.connect(lambda: new_instance(ctx, self.window()))
+        filter_row.addWidget(add)
         filter_row.addStretch(1)
         self.count = QLabel(""); self.count.setObjectName("subtle"); filter_row.addWidget(self.count)
 
         self.list = QListWidget(); self.list.setObjectName("installationsList"); self.list.setIconSize(QSize(52, 52)); self.list.setSpacing(6)
+        self.list.viewport().installEventFilter(self)
         self.list.itemSelectionChanged.connect(self._sel)
         self.list.itemDoubleClicked.connect(lambda *_: self._play())
         self.empty = QLabel("Belum ada instalasi. Klik 'New Installation' untuk membuat yang pertama.")
@@ -1037,14 +1322,21 @@ class InstallationsTab(QWidget):
         actions.addStretch(1)
         v.addLayout(top); v.addLayout(filter_row); v.addWidget(self.empty); v.addWidget(self.list, 1); v.addLayout(actions)
         ctx.instances_changed.connect(self.rebuild)
-        ctx.busy_changed.connect(lambda _: self._sel())
+        # Rebuild rows on busy changes so Play buttons switch to the
+        # official "Waiting for install" state while a download runs.
+        ctx.busy_changed.connect(lambda _: self.rebuild())
         self.rebuild()
 
     def rebuild(self):
         self.list.clear()
-        mode = next((key for key, button in self.filters.items() if button.isChecked()), "all")
-        instances = [item for item in self.ctx.instances if self._matches_filter(item, mode)]
-        sort_key = self.sort_order.currentData() or "last_played"
+        query = self.search.text().strip().casefold()
+        show_release = self.ver_checks["release"].isChecked()
+        show_snapshot = self.ver_checks["snapshot"].isChecked()
+        show_modded = self.ver_checks["modded"].isChecked()
+        instances = [item for item in self.ctx.instances
+                     if (not query or query in item.get("name", "").casefold())
+                     and self._matches_filter(item, show_release, show_snapshot, show_modded)]
+        sort_key = self.sort_order.currentData() or "name"
         if sort_key == "name":
             instances.sort(key=lambda item: item.get("name", "").casefold())
         else:
@@ -1053,24 +1345,77 @@ class InstallationsTab(QWidget):
         for i in instances:
             last = i.get("last_played", "")
             sub = describe(i) + (f"   \u00b7   terakhir main {fmt_date(last)}" if last else "")
-            it = QListWidgetItem(instance_qicon(i.get("icon")), f"{i['name']}\n{sub}")
+            it = QListWidgetItem()
             it.setData(Qt.ItemDataRole.UserRole, i["id"])
-            it.setSizeHint(QSize(640, 72))
+            it.setSizeHint(QSize(640, 64))
             self.list.addItem(it)
-        self.empty.setText("Belum ada instalasi. Klik 'New Installation' untuk membuat yang pertama."
+            self.list.setItemWidget(it, self._row_widget(i, sub))
+        self.empty.setText("Belum ada instalasi. Klik 'New installation' untuk membuat yang pertama."
                            if not self.ctx.instances else "Tidak ada instalasi untuk filter ini.")
         self.empty.setVisible(not instances); self.list.setVisible(bool(instances))
         self._sel()
 
+    def _row_widget(self, inst, sub):
+        """One installation row: icon, name/version, Play + icon buttons (official layout)."""
+        row = QWidget(); lay = QHBoxLayout(row); lay.setContentsMargins(12, 6, 12, 6); lay.setSpacing(12)
+        icon_lbl = QLabel(); icon_lbl.setPixmap(instance_qicon(inst.get("icon")).pixmap(40, 40))
+        icon_lbl.setFixedSize(44, 44); icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        texts = QVBoxLayout(); texts.setSpacing(2)
+        name_lbl = QLabel(inst["name"]); name_lbl.setStyleSheet("font-weight:800;")
+        sub_lbl = QLabel(sub); sub_lbl.setObjectName("subtle")
+        texts.addWidget(name_lbl); texts.addWidget(sub_lbl)
+        play_btn = QPushButton("Play"); play_btn.setObjectName("primary"); play_btn.setFixedSize(92, 36)
+        if self.ctx.busy:
+            play_btn.setText("Waiting for install"); play_btn.setObjectName(""); play_btn.setEnabled(False)
+            play_btn.setFixedWidth(150)
+        play_btn.clicked.connect(lambda _=False, i=inst: self._play_instance(i))
+        edit_btn = QToolButton(); edit_btn.setIcon(icon("edit")); edit_btn.setFixedSize(36, 36)
+        edit_btn.setToolTip("Edit installation"); edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        edit_btn.clicked.connect(lambda _=False, i=inst: self._edit_instance(i))
+        folder_btn = QToolButton(); folder_btn.setIcon(icon("folder")); folder_btn.setFixedSize(36, 36)
+        folder_btn.setToolTip("Buka folder game"); folder_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        folder_btn.clicked.connect(lambda _=False, i=inst: self._folder_instance(i))
+        lay.addWidget(icon_lbl); lay.addLayout(texts, 1)
+        lay.addWidget(play_btn); lay.addWidget(edit_btn); lay.addWidget(folder_btn)
+        # Clicks on a row's icon/text must select that row: item widgets do
+        # not select their QListWidgetItem by themselves, which made the
+        # bottom Edit/Folder/Delete buttons act on the wrong installation.
+        for widget in (row, icon_lbl, name_lbl, sub_lbl):
+            widget.setProperty("inst_id", inst["id"])
+            widget.installEventFilter(self)
+        return row
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.MouseButtonPress:
+            inst_id = watched.property("inst_id")
+            if inst_id:
+                for index in range(self.list.count()):
+                    item = self.list.item(index)
+                    if item is not None and item.data(Qt.ItemDataRole.UserRole) == inst_id:
+                        self.list.setCurrentItem(item)
+                        break
+            elif watched is self.list.viewport():
+                item = self.list.itemAt(event.pos())
+                if item is not None:
+                    self.list.setCurrentItem(item)
+        return super().eventFilter(watched, event)
+
+    def _play_instance(self, inst):
+        self.ctx.select(inst["id"]); self.ctx.launch(inst)
+
+    def _edit_instance(self, inst):
+        edit_instance(self.ctx, inst, self.window())
+
+    def _folder_instance(self, inst):
+        open_folder(self.ctx.game_dir(inst))
+
     @staticmethod
-    def _matches_filter(inst, mode):
-        if mode == "all":
+    def _matches_filter(inst, show_release=True, show_snapshot=True, show_modded=True):
+        if show_modded and inst.get("loader", "vanilla").lower() != "vanilla":
             return True
-        if mode == "modded":
-            return inst.get("loader", "vanilla").lower() != "vanilla"
         version = inst.get("version", "").lower()
         is_snapshot = any(token in version for token in ("w", "snapshot", "pre", "rc", "old_beta", "old_alpha"))
-        return is_snapshot if mode == "snapshot" else not is_snapshot
+        return show_snapshot if is_snapshot else show_release
 
     def current(self):
         it = self.list.currentItem()
@@ -1405,9 +1750,28 @@ class PatchNotesTab(QWidget):
     def __init__(self, json_name):
         super().__init__()
         self.json_name, self.loaded, self.entries = json_name, False, []
-        h = QHBoxLayout(self); h.setContentsMargins(24, 18, 24, 18); h.setSpacing(14)
-        self.list = QListWidget(); self.list.setFixedWidth(280)
-        self.list.currentRowChanged.connect(self._show)
+        self._current_index = -1
+        root = QVBoxLayout(self); root.setContentsMargins(24, 18, 24, 18); root.setSpacing(12)
+        heading_row = QHBoxLayout()
+        heading = QLabel("Patch Notes"); heading.setObjectName("h2")
+        self.count = QLabel(""); self.count.setObjectName("subtle")
+        heading_row.addWidget(heading); heading_row.addStretch(1); heading_row.addWidget(self.count)
+        more_url = ("https://www.minecraft.net/en-us/articles/bedrock-patch-notes"
+                    if "bedrock" in json_name.lower() else
+                    "https://www.minecraft.net/en-us/articles/java-patch-notes")
+        more_btn = QPushButton("More patch notes  ↗"); more_btn.setObjectName("ghost")
+        more_btn.clicked.connect(lambda _=False, u=more_url: QDesktopServices.openUrl(QUrl(u)))
+        heading_row.addWidget(more_btn)
+        root.addLayout(heading_row)
+        self.grid_empty = QLabel("Memuat catatan pembaruan..."); self.grid_empty.setObjectName("subtle")
+        self.grid_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(self.grid_empty)
+        # Thumbnail grid first (official launcher layout); clicking a card
+        # opens the article below with a way back to the grid.
+        self.grid_host = QWidget(); self.grid_lay = QGridLayout(self.grid_host)
+        self.grid_lay.setContentsMargins(0, 0, 0, 0); self.grid_lay.setHorizontalSpacing(14); self.grid_lay.setVerticalSpacing(14)
+        self.grid_scroll = scroll_wrap(self.grid_host); self.grid_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        root.addWidget(self.grid_scroll, 1)
         self.view = QTextBrowser(); self.view.setOpenExternalLinks(True)
         self.view.document().setDefaultStyleSheet(
             "body{color:#E6E6E6;font-size:14px;line-height:1.45} a{color:#83D45F} "
@@ -1420,12 +1784,42 @@ class PatchNotesTab(QWidget):
         self.meta = QLabel(""); self.meta.setObjectName("subtle")
         self.open_article = QPushButton("Open article  ↗"); self.open_article.setObjectName("ghost")
         self.open_article.hide()
+        self.back_btn = QPushButton("←  All patch notes"); self.back_btn.setObjectName("ghost")
+        self.back_btn.clicked.connect(self._show_grid)
         right = QWidget(); rv = QVBoxLayout(right); rv.setContentsMargins(0, 0, 0, 0); rv.setSpacing(10)
+        back_row = QHBoxLayout(); back_row.addWidget(self.back_btn); back_row.addStretch(1)
         top = QHBoxLayout(); top.addWidget(self.meta, 1); top.addWidget(self.open_article)
-        rv.addWidget(self.image); rv.addWidget(self.title); rv.addLayout(top); rv.addWidget(self.view, 1)
-        h.addWidget(self.list); h.addWidget(right, 1)
+        rv.addLayout(back_row); rv.addWidget(self.image); rv.addWidget(self.title); rv.addLayout(top); rv.addWidget(self.view, 1)
+        self.detail = right; self.detail.hide()
+        root.addWidget(right, 1)
         self.view.setHtml("<p style='color:#A0A0A5'>Memuat catatan pembaruan...</p>")
         self._image_token = 0
+
+    def _show_grid(self):
+        self.detail.hide(); self.grid_scroll.show()
+
+    def _patch_card(self, entry, row):
+        card = QToolButton(); card.setCursor(Qt.CursorShape.PointingHandCursor)
+        card.setMinimumSize(262, 215)
+        card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        card.setStyleSheet("QToolButton{background:#1D1D1D;border:1px solid #383838;border-radius:2px;text-align:left;padding:0;}"
+                           "QToolButton:hover{background:#292929;border-color:#686868;}")
+        cv = QVBoxLayout(card); cv.setContentsMargins(10, 10, 10, 12); cv.setSpacing(8)
+        img = QLabel(); img.setFixedSize(240, 135); img.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        img.setStyleSheet("background:#111111;border:1px solid #3B3B3B;")
+        img.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        url = entry_image(entry)
+        if url:
+            load_pixmap_async(url, lambda pm, l=img: l.setPixmap(cover_pixmap(pm, 240, 135)))
+        card_title = QLabel(str(entry.get("title") or entry.get("version", "Update")))
+        card_title.setWordWrap(True); card_title.setMaximumHeight(44); card_title.setStyleSheet("font-weight:800;")
+        card_title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        info = "  ·  ".join(str(part) for part in (entry.get("version"), fmt_date(entry.get("date", ""))) if part)
+        card_meta = QLabel(info or str(entry.get("type", "Minecraft update"))); card_meta.setObjectName("subtle")
+        card_meta.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        cv.addWidget(img); cv.addWidget(card_title); cv.addWidget(card_meta); cv.addStretch(1)
+        card.clicked.connect(lambda _=False, r=row: self._show(r))
+        return card
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -1435,28 +1829,30 @@ class PatchNotesTab(QWidget):
                       self._load_failed, self.json_name)
 
     def _load_failed(self, message):
-        self.image.hide()
         self.loaded = False
-        self.title.setText("Patch notes belum tersedia")
-        self.view.setHtml(f"<p>{html.escape(message)}</p>")
+        self._show_grid()
+        self.grid_empty.setText(f"Patch notes belum tersedia: {message}")
+        self.grid_empty.show()
 
     def _loaded(self, raw):
         self.entries = entries_of(raw)
-        for e in self.entries:
-            title = str(e.get("title") or e.get("version", "Update"))
-            info = "  ·  ".join(str(part) for part in (e.get("version"), fmt_date(e.get("date", ""))) if part)
-            item = QListWidgetItem(f"{title}\n{info or e.get('type', 'Minecraft update')}")
-            item.setSizeHint(QSize(252, 58))
-            self.list.addItem(item)
+        self.count.setText(f"{len(self.entries)} entries" if self.entries else "")
+        columns = 4
+        for i, entry in enumerate(self.entries):
+            self.grid_lay.addWidget(self._patch_card(entry, i), i // columns, i % columns)
+        self.grid_lay.setRowStretch((len(self.entries) + columns - 1) // columns, 1)
         if self.entries:
-            self.list.setCurrentRow(0)
+            self.grid_empty.hide()
         else:
-            self.title.setText("Tidak ada patch notes")
-            self.view.setHtml("<p>Tidak ada data patch notes.</p>")
+            self.grid_empty.setText("Tidak ada data patch notes.")
+            self.grid_empty.show()
+        self._show_grid()
 
     def _show(self, row):
         if not 0 <= row < len(self.entries):
             return
+        self._current_index = row
+        self.grid_scroll.hide(); self.detail.show()
         e = self.entries[row]
         title = html.escape(str(e.get("title") or e.get("version", "")))
         body = e.get("body")
@@ -1499,7 +1895,7 @@ class PatchNotesTab(QWidget):
                     return j.get("body", data) if isinstance(j, dict) else data
                 except ValueError:
                     return data
-            run_async(fetch, lambda b, r=row: self._render(title, b) if self.list.currentRow() == r else None,
+            run_async(fetch, lambda b, r=row: self._render(title, b) if self._current_index == r else None,
                       lambda m: self.view.setHtml(f"<p>Gagal memuat: {html.escape(m)}</p>"))
         else:
             self._render(title, "<p>Tidak ada isi untuk versi ini.</p>")
@@ -1524,6 +1920,36 @@ class PatchNotesTab(QWidget):
 
 
 # =============================================================== halaman lain
+class JavaRuntimesWorker(QThread):
+    """Prefetch every supported Java runtime (8/11/16/17/21/25/26) so the
+    matching Temurin JRE is already on disk when a version needs it."""
+    progress = pyqtSignal(int, int, str)
+    done = pyqtSignal(str)
+    failed = pyqtSignal(str)
+
+    def run(self):
+        # resolve_java() returns immediately for an already-correct runtime.
+        # Keep going past a failing major so one bad download (e.g. a Temurin
+        # gap for a single major) does not block the remaining runtimes.
+        todo = sorted(set(config.JAVA_VERSIONS))
+        total = len(todo)
+        installed, failures = [], []
+        for index, major in enumerate(todo, 1):
+            self.progress.emit(index - 1, total, f"Menyiapkan Java {major} ({index}/{total})…")
+            try:
+                launcher_core.resolve_java(
+                    major, True,
+                    lambda done, tot, label, i=index: self.progress.emit(i - 1, total, label))
+                installed.append(str(major))
+            except Exception as exc:  # noqa: BLE001
+                failures.append(f"Java {major}: {exc}")
+        if failures:
+            ready = ", ".join(installed) if installed else "tidak ada"
+            self.failed.emit(f"Runtime siap: {ready}. Gagal: " + " | ".join(failures))
+        else:
+            self.done.emit(", ".join(installed))
+
+
 class UpdateDownloadWorker(QThread):
     progress = pyqtSignal(int, int, str)
     done = pyqtSignal(str)
@@ -1664,6 +2090,11 @@ class SettingsPage(QWidget):
         self.auto_java.setChecked(bool(s.get("auto_download_java")))
         form.addRow("", self.keep); form.addRow("", self.auto_java)
         gv.addLayout(form)
+        self.java_fetch_btn = QPushButton("Unduh semua runtime Java (8 · 11 · 16 · 17 · 21 · 25 · 26)")
+        self.java_fetch_btn.setObjectName("ghost"); self.java_fetch_btn.setFixedWidth(430)
+        self.java_fetch_btn.setToolTip("Mengunduh Eclipse Temurin JRE untuk setiap versi Java yang didukung ke folder runtimes; runtime yang sudah sesuai dilewati.")
+        self.java_fetch_btn.clicked.connect(self._download_all_runtimes)
+        gv.addWidget(self.java_fetch_btn)
         open_log = QPushButton("Open game output log")
         open_log.setObjectName("ghost")
         open_log.setFixedWidth(220)
@@ -1723,6 +2154,24 @@ class SettingsPage(QWidget):
         self.msg = QLabel(""); self.msg.setObjectName("subtle")
         row = QHBoxLayout(); row.addWidget(save); row.addWidget(self.msg); row.addStretch(1)
         v.addLayout(row)
+    def _download_all_runtimes(self):
+        if getattr(self, "_java_worker", None) is not None and self._java_worker.isRunning():
+            return
+        self.java_fetch_btn.setEnabled(False)
+        self.ctx.report_activity("java-runtimes", "Java runtimes", "Menyiapkan semua runtime Java…")
+        worker = JavaRuntimesWorker(self)
+        worker.progress.connect(lambda d, t, label: self.ctx.report_activity("java-runtimes", "Java runtimes", label, d, t))
+        worker.done.connect(lambda majors: (
+            self.ctx.finish_activity("java-runtimes", f"Runtime Java siap: {majors}."),
+            self.java_fetch_btn.setEnabled(True),
+            self.ctx.log.emit(f"[java] semua runtime siap: {majors}")))
+        worker.failed.connect(lambda m: (
+            self.ctx.finish_activity("java-runtimes", f"Gagal: {m}"),
+            self.java_fetch_btn.setEnabled(True),
+            self.ctx.log.emit(f"[java] gagal menyiapkan runtime: {m}")))
+        self._java_worker = worker
+        worker.start()
+
     def _browse(self):
         p = QFileDialog.getExistingDirectory(self, "Pilih folder .minecraft")
         if p:
@@ -1868,7 +2317,7 @@ class ExternalEditionTab(QWidget):
 
 
 class RustEditionTab(QWidget):
-    """Launch a user-selected native Rust Edition build without routing through Horizon."""
+    """Launch the native Rust rewrite of Minecraft: Java Edition (no JVM)."""
     def __init__(self, ctx):
         super().__init__()
         self.ctx = ctx
@@ -1878,34 +2327,51 @@ class RustEditionTab(QWidget):
         self._rust_monitor.setInterval(300)
         self._rust_monitor.timeout.connect(self._check_rust_process)
         inner = QWidget(); v = QVBoxLayout(inner); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(0)
-        hero = HeroBanner("MINECRAFT: RUST EDITION", launcher_hero_height())
+        hero = HeroBanner("MINECRAFT: JAVA EDITION · RUST REWRITE", launcher_hero_height())
         hero.set_pixmap(QPixmap(config.resource_path(EDITION_BANNERS["rust"])))
-        v.addWidget(hero)
+        showcase = QWidget(); showcase_lay = QGridLayout(showcase)
+        showcase_lay.setContentsMargins(0, 0, 0, 0); showcase_lay.setSpacing(0)
+        showcase_lay.addWidget(hero, 0, 0)
+        promo = QFrame(); promo.setObjectName("heroPromo"); promo.setFixedWidth(300)
+        promo.setFrameShape(QFrame.Shape.StyledPanel)
+        promo.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        pv = QVBoxLayout(promo); pv.setContentsMargins(22, 20, 22, 18); pv.setSpacing(10)
+        promo_label = QLabel("MINECRAFT: JAVA EDITION"); promo_label.setObjectName("promoEyebrow")
+        promo_title = QLabel("Rewritten in Rust"); promo_title.setObjectName("h2"); promo_title.setWordWrap(True)
+        promo_detail = QLabel("One native executable — no JVM, no Java runtime, and no original Java game process.")
+        promo_detail.setObjectName("subtle"); promo_detail.setWordWrap(True)
+        pv.addWidget(promo_label); pv.addWidget(promo_title); pv.addWidget(promo_detail)
+        overlay = QWidget()
+        overlay_lay = QHBoxLayout(overlay); overlay_lay.setContentsMargins(16, 16, 16, 0); overlay_lay.setSpacing(0)
+        overlay_lay.addStretch(1); overlay_lay.addWidget(promo)
+        showcase_lay.addWidget(overlay, 0, 0, Qt.AlignmentFlag.AlignTop)
+        v.addWidget(showcase)
 
         bar = QWidget(); bar.setObjectName("playBar")
         row = QGridLayout(bar); row.setContentsMargins(24, 12, 24, 12); row.setHorizontalSpacing(14)
         logo = QLabel(); logo.setPixmap(instance_qicon("grass_block").pixmap(48, 48))
         info = QVBoxLayout()
-        title = QLabel("Minecraft: Rust Edition"); title.setObjectName("h2")
+        title = QLabel(config.JAVA_RUST_REWRITE_NAME); title.setObjectName("h2"); title.setWordWrap(True)
         self.status = QLabel(""); self.status.setObjectName("subtle")
         self.status.setWordWrap(True); self.status.setMaximumWidth(420)
         info.addWidget(title); info.addWidget(self.status)
         left = QWidget(); left_row = QHBoxLayout(left); left_row.setContentsMargins(0, 0, 0, 0); left_row.setSpacing(12)
         left_row.addWidget(logo); left_row.addLayout(info, 1)
-        choose = QPushButton("Choose Rust build…"); choose.setObjectName("ghost")
-        choose.clicked.connect(self._choose)
-        left_row.addWidget(choose)
         self.play = QPushButton("Play"); self.play.setObjectName("playBtn"); self.play.setFixedSize(220, 48)
         self.play.setStyleSheet(ui_styles.play_button_style(ui_styles.GREEN, ui_styles.GREEN_DARK))
         self.play.clicked.connect(self._play)
         left.setMinimumWidth(250)
         right = QWidget(); right.setMinimumWidth(250)
+        right_row = QHBoxLayout(right); right_row.setContentsMargins(0, 0, 0, 0)
+        choose = QPushButton("Choose Rust build…"); choose.setObjectName("ghost")
+        choose.clicked.connect(self._choose)
+        right_row.addStretch(1); right_row.addWidget(choose)
         row.setColumnStretch(0, 1); row.setColumnStretch(2, 1)
         row.addWidget(left, 0, 0); row.addWidget(self.play, 0, 1, Qt.AlignmentFlag.AlignCenter)
         row.addWidget(right, 0, 2)
         v.addWidget(bar)
 
-        note = QLabel("This page launches the native Rust game without a JVM or Java runtime. The current build is still being expanded toward Minecraft Java Edition 26.3; not all vanilla game systems are implemented yet.")
+        note = QLabel("Minecraft: Java Edition rewritten in Rust, running as one native executable — no JVM, no Java runtime, and no original Java game process. This clean-room rewrite is still being expanded toward Java Edition 26.3, so not all vanilla systems are implemented yet; it does not load Mojang's Java client.")
         note.setObjectName("subtle"); note.setWordWrap(True); note.setContentsMargins(28, 24, 28, 24)
         v.addWidget(note); v.addStretch(1)
         layout = QVBoxLayout(self); layout.setContentsMargins(0, 0, 0, 0)
@@ -1932,21 +2398,21 @@ class RustEditionTab(QWidget):
         runnable = executable is not None and (os.name == "nt" or os.access(executable, os.X_OK))
         self.play.setEnabled(runnable)
         if executable is None and sys.platform in {"linux", "darwin"}:
-            self.status.setText("Native Rust build belum dipasang untuk platform ini.")
+            self.status.setText("Build Rust native belum dipasang untuk platform ini.")
         elif executable and runnable:
-            self.status.setText("Native Rust build ready · no JVM required")
+            self.status.setText("Siap dijalankan · Java Edition ditulis ulang dalam Rust · tanpa JVM")
             self.status.setToolTip(str(executable))
         elif executable:
-            self.status.setText("Native Rust executable is not marked as runnable.")
+            self.status.setText("Executable Rust native tidak ditandai dapat dijalankan.")
             self.status.setToolTip(str(executable))
         else:
-            self.status.setText("Native Rust Edition belum dipasang atau dipilih.")
+            self.status.setText("Build Rust rewrite belum dipasang atau dipilih.")
             self.status.setToolTip("")
         self.play.setText("Play" if runnable else "Not installed")
 
     def _choose(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, "Pilih executable Minecraft: Rust Edition", "",
+            self, f"Pilih executable {config.JAVA_RUST_REWRITE_NAME}", "",
             ("Windows executable (*.exe);;All files (*)" if os.name == "nt"
              else "Native executable (*);;All files (*)"))
         if path:
@@ -1960,7 +2426,7 @@ class RustEditionTab(QWidget):
             self._refresh_status()
             return
         if self._rust_process is not None and self._rust_process.poll() is None:
-            self.status.setText("Minecraft: Rust Edition is already running.")
+            self.status.setText("Game Rust rewrite sedang berjalan.")
             return
         try:
             self._rust_log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1977,7 +2443,7 @@ class RustEditionTab(QWidget):
         except OSError as exc:
             self._rust_process = None
             self.status.setText("Native game could not be started.")
-            QMessageBox.warning(self, "Minecraft: Rust Edition", f"Tidak dapat membuka game: {exc}")
+            QMessageBox.warning(self, config.JAVA_RUST_REWRITE_NAME, f"Tidak dapat membuka game: {exc}")
 
     def _check_rust_process(self):
         process = self._rust_process
@@ -2003,7 +2469,7 @@ class RustEditionTab(QWidget):
         self.status.setText(f"Native game exited with code {exit_code}. See the game output log.")
         self.ctx.log.emit(f"[rust-edition] exit={exit_code}; log={self._rust_log_path}")
         QMessageBox.warning(
-            self, "Minecraft: Rust Edition could not start",
+            self, f"{config.JAVA_RUST_REWRITE_NAME} could not start",
             f"The native game exited with code {exit_code}.\n\n"
             f"Game log: {self._rust_log_path}\n\n{detail}",
         )
@@ -2165,7 +2631,7 @@ class MainWindow(QMainWindow):
         self.java.add_tab("Patch Notes", PatchNotesTab("javaPatchNotes.json"))
         self.java.add_tab("Mods", ModsTab(ctx))
 
-        self.rust = EditionPage("MINECRAFT: RUST EDITION", ui_styles.GREEN_LIGHT)
+        self.rust = EditionPage("MINECRAFT: JAVA EDITION · RUST REWRITE", ui_styles.GREEN_LIGHT)
         self.rust.add_tab("Play", RustEditionTab(ctx))
 
         self.bedrock = EditionPage("MINECRAFT FOR WINDOWS", ui_styles.GREEN_LIGHT)
@@ -2256,14 +2722,14 @@ class MainWindow(QMainWindow):
         self.nav = QButtonGroup(self); self.nav.setExclusive(True)
         self.nav_buttons = []
 
-        def nav_btn(text, ic, idx, checked=False):
+        def nav_btn(text, ic, idx, checked=False, tip=None):
             b = QPushButton("  " + text.upper()); b.setObjectName("sideBtn"); b.setCheckable(True)
             if ic in {"home", "cube", "windows", "dungeons", "dungeons2", "legends", "news", "settings", "log"}:
                 b.setIcon(icon(ic))
             else:
                 b.setIcon(instance_qicon(ic))
             b.setIconSize(QSize(24, 24)); b.setMinimumHeight(56)
-            b.setToolTip(text.replace("\n", " "))
+            b.setToolTip(tip or text.replace("\n", " "))
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setChecked(checked); self.nav.addButton(b)
             b.clicked.connect(lambda _=False, i=idx: self.stack.setCurrentIndex(i))
@@ -2271,7 +2737,8 @@ class MainWindow(QMainWindow):
             self.nav_buttons.append((b, text))
         nav_btn("Home", "home", 0, True)
         nav_btn("MINECRAFT:\nJava Edition", "grass_block", 1)
-        nav_btn("Minecraft:\nRust Edition", "grass_block", 9)
+        nav_btn("Java Edition\n(Rust Rewrite)", "grass_block", 9,
+                tip=f"{config.JAVA_RUST_REWRITE_NAME} — Minecraft: Java Edition rewritten in Rust, no JVM required")
         nav_btn("Minecraft for\nWindows", "dirt", 2)
         nav_btn("Minecraft\nDungeons II", "dungeons2", 3)
         nav_btn("Minecraft\nDungeons", "dungeons", 4)
@@ -2375,6 +2842,56 @@ class MainWindow(QMainWindow):
                 self._activity_clear_timer.start(4000)
         self._render_activity()
 
+    _taskbar3 = None
+    _taskbar3_failed = False
+
+    def _set_taskbar_progress(self, done, total):
+        """Mirror activity progress onto the Windows taskbar button.
+
+        Uses ITaskbarList3 (SetProgressState/SetProgressValue). Any COM
+        failure disables the feature silently; other platforms no-op
+        (Linux/macOS grouping comes from the desktop file / app bundle).
+        done < 0 means indeterminate; total == 0 clears the bar."""
+        if sys.platform != "win32" or MainWindow._taskbar3_failed:
+            return
+        try:
+            import ctypes
+            import uuid
+
+            if MainWindow._taskbar3 is None:
+                ole32 = ctypes.windll.ole32
+                ole32.CoInitializeEx(None, 2)  # COINIT_APARTMENTTHREADED (ignored if already initialized)
+                clsid = ctypes.create_string_buffer(
+                    uuid.UUID("56FDF344-FD6D-11D0-958A-006097C9A22B").bytes_le, 16)
+                iid = ctypes.create_string_buffer(
+                    uuid.UUID("EA1AFB91-9AE8-4BF4-96C6-46973572A767").bytes_le, 16)
+                ppv = ctypes.c_void_p()
+                hr = ole32.CoCreateInstance(ctypes.byref(clsid), None, 1, ctypes.byref(iid), ctypes.byref(ppv))
+                if hr != 0 or not ppv:
+                    raise OSError(f"CoCreateInstance ITaskbarList3 gagal (0x{hr & 0xFFFFFFFF:08X})")
+                vtable = ctypes.cast(ppv, ctypes.POINTER(ctypes.c_void_p))[0]
+                fn = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p)
+                # ITaskbarList3 vtable: HrInit=3, SetProgressState=12, SetProgressValue=13.
+                init_addr = ctypes.cast(vtable, ctypes.POINTER(ctypes.c_void_p))[3]
+                fn(init_addr)(ppv)
+                MainWindow._taskbar3 = (ppv, vtable)
+            ppv, vtable = MainWindow._taskbar3
+            hwnd = ctypes.c_void_p(int(self.winId()))
+            base = ctypes.cast(vtable, ctypes.POINTER(ctypes.c_void_p))
+            state_fn = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int)(base[12])
+            if total and total > 0:
+                state_fn(ppv, hwnd, 2)  # TBPF_NORMAL
+                value_fn = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, ctypes.c_void_p,
+                                              ctypes.c_uint64, ctypes.c_uint64)(base[13])
+                value_fn(ppv, hwnd, ctypes.c_uint64(max(0, min(int(done), int(total)))),
+                         ctypes.c_uint64(int(total)))
+            elif done < 0:
+                state_fn(ppv, hwnd, 1)  # TBPF_INDETERMINATE
+            else:
+                state_fn(ppv, hwnd, 0)  # TBPF_NOPROGRESS
+        except Exception:  # noqa: BLE001 - taskbar progress is cosmetic only
+            MainWindow._taskbar3_failed = True
+
     def _render_activity(self):
         if self._activity_tasks:
             title, detail, done, total = list(self._activity_tasks.values())[-1]
@@ -2382,14 +2899,17 @@ class MainWindow(QMainWindow):
             if total > 0:
                 self._activity_progress.setRange(0, total)
                 self._activity_progress.setValue(max(0, min(done, total)))
+                self._set_taskbar_progress(done, total)
             else:
                 self._activity_progress.setRange(0, 0)
+                self._set_taskbar_progress(-1, 0)
             self._activity_progress.show()
             return
         self._activity_label.setText(self._completed_activity or "Siap.")
         self._activity_progress.hide()
         self._activity_progress.setRange(0, 100)
         self._activity_progress.setValue(0)
+        self._set_taskbar_progress(0, 0)
 
     def _clear_completed_activity(self):
         if not self._activity_tasks:
@@ -2415,7 +2935,7 @@ class MainWindow(QMainWindow):
 
     def _apply_accent(self, page_index):
         self.sidebar.setStyleSheet(
-            "QPushButton#sideBtn:checked{border-left:4px solid #FFFFFF;font-weight:800;}"
+            f"QPushButton#sideBtn:checked{{border-left:4px solid {ui_styles.GREEN_LIGHT};font-weight:800;}}"
         )
 
     def _account_changed(self):
