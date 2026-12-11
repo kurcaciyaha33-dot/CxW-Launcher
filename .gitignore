@@ -1,4 +1,10 @@
 cxw_build_config.py
+# Release signing material - never commit (see tools/create_keystore.sh)
+*.jks
+*.keystore
+*.b64
+keystore.properties
+cxw-keystore/
 build/
 dist/
 .venv/
