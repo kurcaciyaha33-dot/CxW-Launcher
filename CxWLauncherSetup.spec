@@ -5,7 +5,7 @@ a = Analysis(
     ['setup_gui.py'],
     pathex=[],
     binaries=[],
-    datas=[('assets/reference', 'assets/reference'), ('assets/icons/setup-icon.png', 'assets/icons'), ('dist/CxWLauncherPayload.zip', 'payload')],
+    datas=[('assets/reference', 'assets/reference'), ('assets/icons/setup-icon.png', 'assets/icons'), ('dist/CxWLauncherPayload.zip', 'payload'), ('LICENSE', '.'), ('COPYING.LESSER', '.'), ('NOTICE.md', '.'), ('THIRD_PARTY_LICENSES.md', '.')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
