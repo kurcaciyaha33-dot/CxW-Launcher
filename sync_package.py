@@ -161,6 +161,7 @@ def export_sync(dest_zip, instances, settings_data, accounts_public, game_dir_fo
             "mcVersion": inst.get("version", ""),
             "loader": inst.get("loader", "vanilla"),
             "loaderVersion": inst.get("loader_version", ""),
+            "installedId": inst.get("installed_id", ""),
             "ramMb": int(inst.get("ram_mb", 4096) or 4096),
             "jvmArgs": inst.get("jvm_args", ""),
             "width": inst.get("width"), "height": inst.get("height"),
