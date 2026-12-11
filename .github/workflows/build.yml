@@ -321,16 +321,18 @@ jobs:
             --title "CxW Launcher $RELEASE_VERSION" \
             --notes-file "$notes_file"
 
-  downloads-site:
+  # Upload and deploy are separate jobs on purpose: running deploy-pages in
+  # the same job immediately after upload intermittently fails with
+  # "No artifacts named cxw-pages-... were found" because the artifact
+  # metadata is not indexed yet (seen in runs 48814327013 and 48828733903).
+  # The job boundary gives the metadata time to settle.
+  downloads-site-upload:
     if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pages: write
       id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout download page
         uses: actions/checkout@v7
@@ -343,6 +345,22 @@ jobs:
         with:
           name: cxw-pages-${{ github.run_id }}-${{ github.run_attempt }}
           path: docs
+          retention-days: 1
+
+  downloads-site:
+    needs: downloads-site-upload
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Wait for artifact metadata to settle
+        run: sleep 20
       - name: Publish download page
         id: deployment
         uses: actions/deploy-pages@v5

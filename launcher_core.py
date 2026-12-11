@@ -1,6 +1,7 @@
 """Inti launcher: instalasi versi/loader, runtime Java, perintah peluncuran, konten Mojang."""
 import hashlib
 import json
+import plistlib
 from datetime import datetime, timezone
 import os
 import platform
@@ -496,6 +497,12 @@ def horizon_executable() -> Path:
     branded_name = "CxW-Rust-System.exe" if os.name == "nt" else "CxW-Rust-System"
     branded = _find_horizon_binary(branded_name)
     if branded is not None:
+        # A branded copy may predate the per-OS branding (Linux .desktop
+        # entry / macOS .app bundle); make sure those are installed too.
+        try:
+            _install_platform_rust_branding(branded)
+        except OSError:
+            pass
         return branded
     candidate = _find_horizon_binary(_horizon_client_name())
     if candidate is not None:
@@ -506,29 +513,176 @@ def horizon_executable() -> Path:
     return None
 
 
+def _install_platform_rust_branding(branded_client: Path) -> None:
+    """Install the OS-native 'CxW Rust System' identity for the running game.
+
+    Windows uses the branded .exe copy + window title/icon (brand_rust_window);
+    Linux gets a .desktop entry so the dock/taskbar shows our name and icon;
+    macOS gets a CxW Rust System.app bundle so the Dock shows our name/icon.
+    All branded icons sit on the launcher background color (#121212)."""
+    if sys.platform.startswith("linux"):
+        install_linux_desktop_entry(branded_client)
+    elif sys.platform == "darwin":
+        install_macos_rust_app(branded_client)
+
+
 def _make_rust_system_copy(client: Path) -> Path:
     """Copy the client to CxW-Rust-System[.exe] so Task Manager/taskbar show our name."""
     branded_name = "CxW-Rust-System.exe" if os.name == "nt" else "CxW-Rust-System"
     branded = client.parent / branded_name
     if client.name == branded_name:
         return client
-    if not branded.is_file():
+    if not branded.is_file() or branded.stat().st_mtime < client.stat().st_mtime:
         shutil.copy2(client, branded)
-        if os.name != "nt":
-            try:
-                os.chmod(branded, 0o755)
-            except OSError:
-                pass
+    if os.name != "nt":
+        try:
+            os.chmod(branded, 0o755)
+        except OSError:
+            pass
+    try:
+        _install_platform_rust_branding(branded)
+    except OSError:
+        pass
     return branded
 
 
-def brand_rust_window(pid: int) -> bool:
-    """Windows: retitle the Rust Edition window to 'CxW Rust System' with the CxW icon.
+def _write_linux_desktop_entry(applications_dir: Path, executable: Path, icon_path: Path) -> Path:
+    """Write the CxW-Rust-System .desktop entry (dock/taskbar name + icon on Linux)."""
+    applications_dir.mkdir(parents=True, exist_ok=True)
+    entry = applications_dir / "CxW-Rust-System.desktop"
+    entry.write_text(
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=CxW Rust System\n"
+        "Comment=Minecraft: Rust Edition — Minecraft 26.3 rewritten in Rust, no JVM\n"
+        f"Exec=\"{executable}\" %U\n"
+        f"Icon={icon_path}\n"
+        "Terminal=false\n"
+        "Categories=Game;\n"
+        "StartupWMClass=CxW-Rust-System\n",
+        encoding="utf-8")
+    return entry
 
-    Finds the process's visible top-level window, sets its title, and sends
-    WM_SETICON with the launcher icon so the taskbar button shows CxW branding.
-    Returns True once a window was branded. No-op off Windows."""
-    if os.name != "nt" or not pid:
+
+def install_linux_desktop_entry(branded_client: Path) -> None:
+    """Install ~/.local/share/applications/CxW-Rust-System.desktop (Linux only)."""
+    if not sys.platform.startswith("linux"):
+        return
+    icon_dest = HORIZON_DIR / "cxw-rust-system.png"
+    if not icon_dest.is_file():
+        source_icon = Path(config.resource_path(os.path.join("assets", "cxw_rust_system.png")))
+        if source_icon.is_file():
+            HORIZON_DIR.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source_icon, icon_dest)
+    _write_linux_desktop_entry(Path.home() / ".local" / "share" / "applications",
+                                branded_client, icon_dest)
+
+
+MACOS_RUST_APP_NAME = "CxW Rust System.app"
+
+
+def _macos_rust_app_path(branded_client: Path) -> Path:
+    """Where the branded macOS bundle lives (sibling of the source .app if any)."""
+    for parent in branded_client.parents:
+        if parent.suffix == ".app":
+            return parent.parent / MACOS_RUST_APP_NAME
+    return HORIZON_DIR / MACOS_RUST_APP_NAME
+
+
+def install_macos_rust_app(branded_client: Path) -> Path:
+    """Create/refresh 'CxW Rust System.app' so the macOS Dock shows CxW branding.
+
+    The bundle contains a copy of the branded client as its executable, our
+    icon (on the launcher background #121212) in Resources, and an Info.plist
+    naming the app 'CxW Rust System'. Returns the .app path."""
+    app = _macos_rust_app_path(branded_client)
+    macos_dir = app / "Contents" / "MacOS"
+    bundle_exe = macos_dir / "CxW-Rust-System"
+    if bundle_exe.is_file() and bundle_exe.stat().st_mtime >= branded_client.stat().st_mtime:
+        return app
+    macos_dir.mkdir(parents=True, exist_ok=True)
+    resources_dir = app / "Contents" / "Resources"
+    resources_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(branded_client, bundle_exe)
+    try:
+        os.chmod(bundle_exe, 0o755)
+    except OSError:
+        pass
+    icon_source = Path(config.resource_path(os.path.join("assets", "cxw_rust_system.icns")))
+    if icon_source.is_file():
+        shutil.copy2(icon_source, resources_dir / "cxw_rust_system.icns")
+    info = {
+        "CFBundleName": "CxW Rust System",
+        "CFBundleDisplayName": "CxW Rust System",
+        "CFBundleExecutable": "CxW-Rust-System",
+        "CFBundleIdentifier": "com.cocoxwho.cxw-rust-system",
+        "CFBundleIconFile": "cxw_rust_system",
+        "CFBundlePackageType": "APPL",
+        "CFBundleShortVersionString": "1.0",
+        "CFBundleVersion": "1",
+        "LSMinimumSystemVersion": "11.0",
+        "NSHighResolutionCapable": True,
+    }
+    with (app / "Contents" / "Info.plist").open("wb") as f:
+        plistlib.dump(info, f)
+    # arm64 requires a signature; ad-hoc sign our copy best-effort.
+    codesign = shutil.which("codesign")
+    if codesign:
+        try:
+            subprocess.run([codesign, "--force", "--sign", "-", str(bundle_exe)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    try:
+        os.utime(app, None)  # nudge LaunchServices to re-read the bundle
+    except OSError:
+        pass
+    return app
+
+
+def macos_rust_app() -> Path:
+    """Existing branded macOS bundle, if installed."""
+    if not HORIZON_DIR.is_dir():
+        return None
+    for candidate in sorted(HORIZON_DIR.glob(f"*/{MACOS_RUST_APP_NAME}")):
+        if candidate.is_dir():
+            return candidate
+    for candidate in sorted(HORIZON_DIR.rglob(MACOS_RUST_APP_NAME)):
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
+def rust_launch_command(executable: Path, args: list):
+    """(command, cwd) to launch the Rust Edition client with client args.
+
+    On macOS the branded .app bundle is launched through LaunchServices
+    (`open -W`) so the Dock shows 'CxW Rust System' with the CxW icon;
+    -W keeps this process attached so the launcher can monitor it.
+    Everywhere else the branded binary is launched directly."""
+    cwd = executable.parent
+    if sys.platform == "darwin":
+        app = macos_rust_app()
+        if app is not None:
+            return ["open", "-W", "-a", str(app), "--args", *args], cwd
+    return [str(executable), *args], cwd
+
+
+def brand_rust_window(pid: int) -> bool:
+    """Brand the running Rust Edition window per OS. Returns True once branded.
+
+    Windows: retitle the window to 'CxW Rust System' and send WM_SETICON with
+    the branded CxW icon (launcher background #121212) for the taskbar.
+    Linux: best-effort title via xdotool (the dock name/icon come from the
+    .desktop entry + StartupWMClass). macOS: branding comes from the
+    CxW Rust System.app bundle the game was launched through."""
+    if not pid:
+        return False
+    if sys.platform == "darwin":
+        return macos_rust_app() is not None
+    if sys.platform.startswith("linux"):
+        return _brand_rust_window_linux(pid)
+    if os.name != "nt":
         return False
     import ctypes
     from ctypes import wintypes
@@ -551,13 +705,37 @@ def brand_rust_window(pid: int) -> bool:
         return False
     hwnd = found[0]
     user32.SetWindowTextW(hwnd, "CxW Rust System")
-    icon_path = config.resource_path(os.path.join("assets", "app_icon.ico"))
+    icon_path = config.resource_path(os.path.join("assets", "cxw_rust_system.ico"))
+    if not os.path.isfile(icon_path):
+        icon_path = config.resource_path(os.path.join("assets", "app_icon.ico"))
     if os.path.isfile(icon_path):
         for icon_small, size in ((0, 16), (1, 32)):  # ICON_SMALL, ICON_BIG
             icon = user32.LoadImageW(None, icon_path, 1, size, size, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
             if icon:
                 user32.SendMessageW(hwnd, 0x0080, icon_small, icon)  # WM_SETICON
     return True
+
+
+def _brand_rust_window_linux(pid: int) -> bool:
+    """Linux (X11): set the game window title to 'CxW Rust System' via xdotool.
+
+    The dock/taskbar grouping and icon come from the CxW-Rust-System.desktop
+    entry (StartupWMClass), installed by install_linux_desktop_entry. Best
+    effort: without xdotool this is a no-op."""
+    xdotool = shutil.which("xdotool")
+    if not xdotool:
+        return False
+    try:
+        search = subprocess.run([xdotool, "search", "--pid", str(pid)],
+                                capture_output=True, text=True, timeout=10)
+        window_ids = [line.strip() for line in search.stdout.splitlines() if line.strip()]
+        if not window_ids:
+            return False
+        subprocess.run([xdotool, "windowset", "--name", "CxW Rust System", window_ids[0]],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def horizon_prepare_executable() -> Path:

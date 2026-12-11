@@ -3375,15 +3375,18 @@ class RustEditionTab(QWidget):
                 self.ctx.accounts.ensure_valid(acc, config.AZURE_CLIENT_ID)
                 return launcher_core.horizon_session_for_account(acc, session_path)
 
-            run_async(_make_session,
-                      lambda p: self._launch_client(
-                          [str(executable), "--resources", str(resources), "--session-file", str(p)]),
-                      self._on_session_failed)
+            def _launch_with_session(p):
+                command, cwd = launcher_core.rust_launch_command(
+                    executable, ["--resources", str(resources), "--session-file", str(p)])
+                self._launch_client(command, cwd)
+
+            run_async(_make_session, _launch_with_session, self._on_session_failed)
             return
-        command = [str(executable), "--resources", str(resources)]
+        args = ["--resources", str(resources)]
         if acc and acc.get("type") == "offline":
-            command += ["--name", acc["username"]]
-        self._launch_client(command)
+            args += ["--name", acc["username"]]
+        command, cwd = launcher_core.rust_launch_command(executable, args)
+        self._launch_client(command, cwd)
 
     def _on_session_failed(self, message):
         self.status.setText(f"Sesi akun gagal divalidasi: {message}")
@@ -3392,13 +3395,13 @@ class RustEditionTab(QWidget):
                             f"Sesi akun gagal divalidasi:\n{message}")
         self._refresh_status()
 
-    def _launch_client(self, command):
+    def _launch_client(self, command, cwd=None):
         executable = Path(command[0])
         try:
             self._rust_log_path.parent.mkdir(parents=True, exist_ok=True)
             with self._rust_log_path.open("w", encoding="utf-8") as game_log:
                 self._rust_process = subprocess.Popen(
-                    command, cwd=str(executable.parent),
+                    command, cwd=str(cwd or executable.parent),
                     stdin=subprocess.DEVNULL, stdout=game_log, stderr=subprocess.STDOUT,
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                     close_fds=True,
