@@ -3236,9 +3236,7 @@ class RustEditionTab(QWidget):
         folder_btn = QPushButton("Buka folder"); folder_btn.setObjectName("ghost")
         folder_btn.setToolTip(str(launcher_core.HORIZON_DIR))
         folder_btn.clicked.connect(lambda: open_folder(launcher_core.HORIZON_DIR))
-        choose = QPushButton("Pilih build lain…"); choose.setObjectName("ghost")
-        choose.clicked.connect(self._choose)
-        right_row.addStretch(1); right_row.addWidget(folder_btn); right_row.addWidget(choose); right_row.addWidget(self.download_btn)
+        right_row.addStretch(1); right_row.addWidget(folder_btn); right_row.addWidget(self.download_btn)
         row.setColumnStretch(0, 1); row.setColumnStretch(2, 1)
         row.addWidget(left, 0, 0); row.addWidget(self.play, 0, 1, Qt.AlignmentFlag.AlignCenter)
         row.addWidget(right, 0, 2)
@@ -3252,10 +3250,6 @@ class RustEditionTab(QWidget):
         self._refresh_status()
 
     def _executable(self):
-        # Manual override (settings file) wins; otherwise the downloaded Horizon client.
-        configured = Path(self.ctx.settings.get("rust_edition_executable", "")).expanduser()
-        if configured.is_file():
-            return configured
         return launcher_core.horizon_executable()
 
     def _refresh_status(self):
@@ -3276,7 +3270,7 @@ class RustEditionTab(QWidget):
         version = f" {display_version}" if display_version else ""
         # Play is enabled when the client exists (Play then prepares if needed)
         # or when it does not (Play downloads first), except on unsupported platforms.
-        supported = bool(launcher_core.horizon_asset_name())
+        supported = bool(launcher_core.horizon_asset_name() or launcher_core.elyhorizon_asset_suffix())
         self.play.setEnabled(supported)
         if not supported:
             self.status.setText("Build Minecraft: Rust Edition belum tersedia untuk platform ini.")
@@ -3296,22 +3290,12 @@ class RustEditionTab(QWidget):
         self.status.setToolTip(str(executable) if executable else "")
         self.play.setText("Play" if supported else "Not available")
 
-    def _choose(self):
-        path, _ = QFileDialog.getOpenFileName(
-            self, f"Pilih executable {config.JAVA_RUST_REWRITE_NAME}", "",
-            ("Windows executable (*.exe);;All files (*)" if os.name == "nt"
-             else "Native executable (*);;All files (*)"))
-        if path:
-            self.ctx.settings.set("rust_edition_executable", path)
-            self.ctx.settings.save()
-            self._refresh_status()
-
     def _download_or_cancel(self):
         if getattr(self, "_worker", None) is not None and self._worker.isRunning():
             self._worker.cancel_event.set()
             self.status.setText("Membatalkan unduhan…")
             return
-        if not launcher_core.horizon_asset_name():
+        if not launcher_core.horizon_asset_name() and not launcher_core.elyhorizon_asset_suffix():
             QDesktopServices.openUrl(QUrl(f"https://github.com/{launcher_core.ELYHORIZON_REPO}/releases"))
             return
         self._start_download(full=self._executable() is None, launch_after=True)
@@ -3368,10 +3352,9 @@ class RustEditionTab(QWidget):
             return
         executable = self._executable()
         resources = launcher_core.horizon_resources()
-        configured_override = Path(self.ctx.settings.get("rust_edition_executable", "")).expanduser().is_file()
-        if executable is None or (not configured_override and resources is None):
+        if executable is None or resources is None:
             # Belum terunduh / belum disiapkan: unduh Horizon lalu siapkan, lalu jalankan.
-            if launcher_core.horizon_asset_name():
+            if launcher_core.horizon_asset_name() or launcher_core.elyhorizon_asset_suffix():
                 self._start_download(full=executable is None, launch_after=True)
             else:
                 self._refresh_status()
@@ -3379,14 +3362,11 @@ class RustEditionTab(QWidget):
         if os.name != "nt" and not os.access(executable, os.X_OK):
             self._refresh_status()
             return
-        if configured_override:
-            self._launch_client([str(executable)])
-            return
         acc = self.ctx.accounts.active
         if acc and acc.get("type") in ("elyby", "microsoft"):
             # Validasi/refresh sesi dulu (background), lalu serahkan ke client
-            # lewat --session-file (format Launch API Horizon; Ely.by didukung
-            # oleh client Elyhorizon). Token tidak pernah lewat command line.
+            # lewat --session-file (format Launch API; Ely.by didukung client
+            # yang diunduh). Token tidak pernah lewat command line.
             self.play.setEnabled(False)
             self.status.setText("Memvalidasi sesi akun…")
             session_path = launcher_core.HORIZON_DIR / "horizon-session.json"

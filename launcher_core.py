@@ -477,19 +477,32 @@ def horizon_root() -> Path:
     return HORIZON_DIR
 
 
-def horizon_executable() -> Path:
-    """Installed Rust Edition client binary, preferring our CxW-branded copy."""
-    if HORIZON_DIR.is_dir():
-        branded = "CxW-Rust-System.exe" if os.name == "nt" else "CxW-Rust-System"
-        for candidate in sorted(HORIZON_DIR.glob(f"*/{branded}")):
+def _find_horizon_binary(name: str) -> Path:
+    """Find a binary in the extracted archive (flat folder or macOS .app bundle)."""
+    if not HORIZON_DIR.is_dir():
+        return None
+    for pattern in (f"*/{name}", f"*/Contents/MacOS/{name}"):
+        for candidate in sorted(HORIZON_DIR.glob(pattern)):
             if candidate.is_file():
                 return candidate
-        for candidate in sorted(HORIZON_DIR.glob(f"*/{_horizon_client_name()}")):
-            if candidate.is_file():
-                try:
-                    return _make_rust_system_copy(candidate)
-                except OSError:
-                    return candidate
+    for candidate in sorted(HORIZON_DIR.rglob(name), key=lambda p: len(p.parts)):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def horizon_executable() -> Path:
+    """Installed Rust Edition client binary, preferring our CxW-branded copy."""
+    branded_name = "CxW-Rust-System.exe" if os.name == "nt" else "CxW-Rust-System"
+    branded = _find_horizon_binary(branded_name)
+    if branded is not None:
+        return branded
+    candidate = _find_horizon_binary(_horizon_client_name())
+    if candidate is not None:
+        try:
+            return _make_rust_system_copy(candidate)
+        except OSError:
+            return candidate
     return None
 
 
@@ -548,12 +561,8 @@ def brand_rust_window(pid: int) -> bool:
 
 
 def horizon_prepare_executable() -> Path:
-    if HORIZON_DIR.is_dir():
-        name = "horizon-prepare.exe" if os.name == "nt" else "horizon-prepare"
-        for candidate in sorted(HORIZON_DIR.glob(f"*/{name}")):
-            if candidate.is_file():
-                return candidate
-    return None
+    name = "horizon-prepare.exe" if os.name == "nt" else "horizon-prepare"
+    return _find_horizon_binary(name)
 
 
 ELYHORIZON_REPO = "kkerneldev/Elyhorizon"
@@ -574,12 +583,8 @@ def elyhorizon_asset_suffix() -> str:
 
 def horizon_launcher_executable() -> Path:
     """Elyhorizon launcher binary from the extracted archive (prepare/account CLI tooling)."""
-    if HORIZON_DIR.is_dir():
-        name = "horizon-launcher.exe" if os.name == "nt" else "horizon-launcher"
-        for candidate in sorted(HORIZON_DIR.glob(f"*/{name}")):
-            if candidate.is_file():
-                return candidate
-    return None
+    name = "horizon-launcher.exe" if os.name == "nt" else "horizon-launcher"
+    return _find_horizon_binary(name)
 
 
 def _horizon_resource_bases() -> list:
@@ -591,10 +596,13 @@ def _horizon_resource_bases() -> list:
     candidates = []
     if sys.platform == "win32" and appdata:
         candidates.append(Path(appdata) / "horizon-launcher" / "versions")
+        candidates.append(Path(appdata) / "elyhorizon" / "versions")
     elif sys.platform == "darwin":
         candidates.append(Path.home() / "Library" / "Application Support" / "horizon-launcher" / "versions")
+        candidates.append(Path.home() / "Library" / "Application Support" / "elyhorizon" / "versions")
     elif sys.platform.startswith("linux"):
         candidates.append(Path.home() / ".local" / "share" / "horizon-launcher" / "versions")
+        candidates.append(Path.home() / ".local" / "share" / "elyhorizon" / "versions")
     for versions_dir in candidates:
         if versions_dir.is_dir():
             bases.extend(sorted(versions_dir.glob("*/.local/horizon-client")))
@@ -723,7 +731,7 @@ def download_horizon(progress=None, cancel=None) -> dict:
                 t.extractall(dest_root)
     if os.name != "nt":
         for name in ("horizon-client", "horizon-prepare", "horizon-ctl", "horizon-launcher"):
-            for candidate in HORIZON_DIR.glob(f"*/{name}"):
+            for candidate in HORIZON_DIR.rglob(name):
                 try:
                     os.chmod(candidate, 0o755)
                 except OSError:
