@@ -225,12 +225,17 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - name: Set up Android SDK (platform 37, build-tools 37, pinned NDK)
-        uses: android-actions/setup-android@v3
-      - name: Install Android SDK packages
+      # NOTE: do not use android-actions/setup-android@v3 here — it runs
+      # `sdkmanager tools`, and the legacy `tools` package no longer exists
+      # in the SDK repository, which fails the step (run 48809412342).
+      # Use the runner's preinstalled sdkmanager directly instead.
+      - name: Install Android SDK packages (platform 37, build-tools 37, pinned NDK, CMake)
+        shell: bash
         run: |
-          sdkmanager --licenses <<< yes >/dev/null 2>&1 || true
-          sdkmanager "platforms;android-37" "build-tools;37.0.0" "ndk;27.3.13750724"
+          SDKMANAGER="$(find "$ANDROID_SDK_ROOT/cmdline-tools" -name sdkmanager -type f | sort | tail -n 1)"
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" "platforms;android-37" "build-tools;37.0.0" "ndk;27.3.13750724" "cmake;3.22.1"
       - name: Get bundled JRE 8 component
         uses: dawidd6/action-download-artifact@v9
         with:
