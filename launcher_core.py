@@ -8,6 +8,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tarfile
 import zipfile
 from pathlib import Path
@@ -496,11 +497,54 @@ def horizon_prepare_executable() -> Path:
     return None
 
 
+ELYHORIZON_REPO = "kkerneldev/Elyhorizon"
+
+
+def elyhorizon_asset_suffix() -> str:
+    """Archive suffix in Elyhorizon releases (the Ely.by-enabled Horizon distribution)."""
+    machine = platform.machine().lower().replace(" ", "")
+    system = platform.system().lower()
+    if system == "windows":
+        return "-windows-x64.zip"
+    if system == "darwin":
+        return "-macos-arm64.zip" if machine in ("arm64", "aarch64") else "-macos-x64.zip"
+    if system == "linux" and machine in ("x86_64", "amd64"):
+        return "-linux-x86_64.tar.gz"
+    return ""
+
+
+def horizon_launcher_executable() -> Path:
+    """Elyhorizon launcher binary from the extracted archive (prepare/account CLI tooling)."""
+    if HORIZON_DIR.is_dir():
+        name = "horizon-launcher.exe" if os.name == "nt" else "horizon-launcher"
+        for candidate in sorted(HORIZON_DIR.glob(f"*/{name}")):
+            if candidate.is_file():
+                return candidate
+    return None
+
+
+def _horizon_resource_bases() -> list:
+    """Folders that may contain prepared resources (ours + the launcher's data dir)."""
+    bases = []
+    if HORIZON_DIR.is_dir():
+        bases.extend(sorted(HORIZON_DIR.glob("*/.local/horizon-client")))
+    appdata = os.environ.get("APPDATA", "")
+    candidates = []
+    if sys.platform == "win32" and appdata:
+        candidates.append(Path(appdata) / "horizon-launcher" / "versions")
+    elif sys.platform == "darwin":
+        candidates.append(Path.home() / "Library" / "Application Support" / "horizon-launcher" / "versions")
+    elif sys.platform.startswith("linux"):
+        candidates.append(Path.home() / ".local" / "share" / "horizon-launcher" / "versions")
+    for versions_dir in candidates:
+        if versions_dir.is_dir():
+            bases.extend(sorted(versions_dir.glob("*/.local/horizon-client")))
+    return bases
+
+
 def horizon_resources() -> Path:
     """Prepared resources dir (<root>/.local/horizon-client/<version>) or None."""
-    if not HORIZON_DIR.is_dir():
-        return None
-    for base in sorted(HORIZON_DIR.glob("*/.local/horizon-client")):
+    for base in _horizon_resource_bases():
         if base.is_dir():
             children = [p for p in sorted(base.iterdir()) if p.is_dir()]
             if children:
@@ -518,13 +562,14 @@ def horizon_info() -> dict:
 
 def horizon_status() -> dict:
     exe = horizon_executable()
+    info = horizon_info()
     return {"installed": exe is not None, "prepared": horizon_resources() is not None,
-            "executable": exe, "version": horizon_info().get("tag", ""),
-            "asset": horizon_asset_name()}
+            "executable": exe, "version": info.get("tag", ""),
+            "source": info.get("source", ""), "asset": info.get("asset", horizon_asset_name())}
 
 
-def _horizon_latest_release() -> dict:
-    r = requests.get(f"https://api.github.com/repos/{HORIZON_REPO}/releases/latest",
+def _horizon_latest_release(repo: str = HORIZON_REPO) -> dict:
+    r = requests.get(f"https://api.github.com/repos/{repo}/releases/latest",
                      headers=HEADERS, timeout=30)
     r.raise_for_status()
     return r.json()
@@ -547,19 +592,38 @@ def _horizon_sha256_for(asset_name: str, release: dict) -> str:
 
 
 def download_horizon(progress=None, cancel=None) -> dict:
-    """Download + extract the official Horizon game archive (not the Horizon launcher).
+    """Download + extract the Horizon game archive (Elyhorizon build preferred).
 
-    Verifies SHA-256 against the release SHA256SUMS when published.
-    Returns the horizon-info dict (tag/asset/sha256)."""
-    asset_name = horizon_asset_name()
-    if not asset_name:
-        raise RuntimeError(
-            "Build Minecraft: Rust Edition (Horizon) belum tersedia untuk platform ini. "
-            f"Lihat https://github.com/{HORIZON_REPO}/releases")
-    release = _horizon_latest_release()
-    asset = next((a for a in release.get("assets", []) if a.get("name") == asset_name), None)
-    if not asset:
-        raise RuntimeError(f"Aset {asset_name} tidak ditemukan di rilis Horizon {release.get('tag_name', '')}.")
+    Elyhorizon (kkerneldev/Elyhorizon) is the Ely.by-enabled Horizon
+    distribution; its patched horizon-client accepts Ely.by sessions handed
+    over via --session-file. Falls back to the upstream Horizon archive when
+    no Elyhorizon asset matches this platform. Verifies SHA-256 against the
+    release SHA256SUMS. Returns the horizon-info dict (tag/asset/sha256/source)."""
+    suffix = elyhorizon_asset_suffix()
+    release = None
+    asset = None
+    source = ""
+    if suffix:
+        try:
+            candidate = _horizon_latest_release(ELYHORIZON_REPO)
+            found = next((a for a in candidate.get("assets", [])
+                          if a.get("name", "").endswith(suffix) and "setup" not in a.get("name", "")), None)
+            if found:
+                release, asset, source = candidate, found, "elyhorizon"
+        except Exception:  # noqa: BLE001 - fall back to the upstream Horizon archive below
+            release = None
+    if release is None:
+        asset_name = horizon_asset_name()
+        if not asset_name:
+            raise RuntimeError(
+                "Build Minecraft: Rust Edition (Horizon) belum tersedia untuk platform ini. "
+                f"Lihat https://github.com/{ELYHORIZON_REPO}/releases")
+        release = _horizon_latest_release(HORIZON_REPO)
+        source = "horizon"
+        asset = next((a for a in release.get("assets", []) if a.get("name") == asset_name), None)
+        if not asset:
+            raise RuntimeError(f"Aset {asset_name} tidak ditemukan di rilis Horizon {release.get('tag_name', '')}.")
+    asset_name = asset["name"]
     HORIZON_DIR.mkdir(parents=True, exist_ok=True)
     archive = HORIZON_DIR / ".download" / asset_name
     archive.parent.mkdir(parents=True, exist_ok=True)
@@ -599,13 +663,13 @@ def download_horizon(progress=None, cancel=None) -> dict:
             except TypeError:
                 t.extractall(dest_root)
     if os.name != "nt":
-        for name in ("horizon-client", "horizon-prepare", "horizon-ctl"):
+        for name in ("horizon-client", "horizon-prepare", "horizon-ctl", "horizon-launcher"):
             for candidate in HORIZON_DIR.glob(f"*/{name}"):
                 try:
                     os.chmod(candidate, 0o755)
                 except OSError:
                     pass
-    info = {"tag": release.get("tag_name", ""), "asset": asset_name,
+    info = {"tag": release.get("tag_name", ""), "asset": asset_name, "source": source,
             "sha256": actual, "downloadedAt": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     try:
         config.save_json(HORIZON_DIR / "horizon-info.json", info)
@@ -644,31 +708,19 @@ def _horizon_server_jar(mc_dir: Path, progress=None, cancel=None) -> Path:
     return server_jar
 
 
-def ensure_horizon_prepared(mc_dir: str, progress=None, cancel=None, log=None) -> Path:
-    """Prepare Horizon resources from the user's own Minecraft 26.3 (Java 25 via resolve_java)."""
-    resources = horizon_resources()
-    if resources is not None:
-        return resources
-    prepare_exe = horizon_prepare_executable()
-    if prepare_exe is None:
-        raise RuntimeError("horizon-prepare tidak ditemukan — unduh Minecraft: Rust Edition dulu.")
-    root = prepare_exe.parent
-    if progress:
-        progress(0, 0, f"Menyiapkan Java {HORIZON_JAVA_MAJOR}…")
-    java_exe = resolve_java(HORIZON_JAVA_MAJOR, True, progress, cancel)
-    java_home = str(Path(java_exe).parent.parent)
-    server_jar = _horizon_server_jar(Path(mc_dir), progress, cancel)
-    if progress:
-        progress(0, 0, "Menyiapkan resource Minecraft: Rust Edition dari Minecraft 26.3 milikmu…")
-    env = dict(os.environ)
-    env["JAVA_HOME"] = java_home
-    env["HORIZON_SERVER_JAR"] = str(server_jar)
-    env["HORIZON_MINECRAFT_DIR"] = str(mc_dir)
-    cmd = [str(prepare_exe), "--prepare", "--server-jar", str(server_jar),
-           "--minecraft-dir", str(mc_dir), "--root", str(root)]
+def _sha1_of_file(path: Path) -> str:
+    digest = hashlib.sha1()
+    with open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _run_horizon_command(cmd, cwd, env, cancel, log, tag) -> tuple:
+    """Run a Horizon helper process, streaming lines to log; honours cancel."""
     if log:
         log(f"[rust-edition] {' '.join(cmd)}")
-    proc = subprocess.Popen(cmd, cwd=str(root), env=env, stdout=subprocess.PIPE,
+    proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     output_lines = []
     try:
@@ -678,13 +730,130 @@ def ensure_horizon_prepared(mc_dir: str, progress=None, cancel=None, log=None) -
                 raise JavaDownloadCancelled("Penyiapan Minecraft: Rust Edition dibatalkan.")
             output_lines.append(line.rstrip())
             if log:
-                log(f"[horizon-prepare] {line.rstrip()}")
+                log(f"[{tag}] {line.rstrip()}")
     finally:
         proc.wait()
-    if proc.returncode != 0:
-        tail = "\n".join(output_lines[-15:])
+    return proc.returncode, output_lines
+
+
+def _horizon_research_lock(root: Path) -> dict:
+    try:
+        return json.loads((Path(root) / "research-lock.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _horizon_apply_pinned_manifest(root: Path, progress=None) -> bool:
+    """Download Mojang's pinned 26.3 version JSON to <root>/.local/minecraft/26.3/manifest.json.
+
+    Needed when the version JSON our launcher downloaded is a Mojang-republished
+    variant Horizon does not know yet (upstream horizon-prepare rejects it by
+    SHA-1; its own error message suggests exactly this fallback file)."""
+    lock = _horizon_research_lock(root)
+    pinned = str((lock.get("minecraft") or {}).get("manifest_sha1") or "")
+    version = str((lock.get("minecraft") or {}).get("version") or HORIZON_GAME_VERSION)
+    if not pinned:
+        return False
+    url = f"https://piston-meta.mojang.com/v1/packages/{pinned}/{version}.json"
+    if progress:
+        progress(0, 0, "Mengunduh manifest resmi Minecraft 26.3 untuk Horizon…")
+    r = requests.get(url, headers=HEADERS, timeout=60)
+    r.raise_for_status()
+    if hashlib.sha1(r.content).hexdigest().lower() != pinned.lower():
+        raise RuntimeError("Manifest 26.3 terpaku Horizon tidak cocok dengan pin SHA-1-nya.")
+    dest = Path(root) / ".local" / "minecraft" / version / "manifest.json"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(r.content)
+    return True
+
+
+def _horizon_apply_pinned_manifest_if_needed(root: Path, mc_dir: str, progress=None) -> bool:
+    lock = _horizon_research_lock(root)
+    minecraft_lock = lock.get("minecraft") or {}
+    pinned = str(minecraft_lock.get("manifest_sha1") or "")
+    if not pinned:
+        return False
+    version = str(minecraft_lock.get("version") or HORIZON_GAME_VERSION)
+    accepted = {pinned.lower()} | {str(s).lower() for s in minecraft_lock.get("accepted_manifest_sha1", [])}
+    version_json = Path(mc_dir) / "versions" / version / f"{version}.json"
+    if version_json.is_file() and _sha1_of_file(version_json) in accepted:
+        return False
+    return _horizon_apply_pinned_manifest(root, progress)
+
+
+def horizon_session_for_account(account: dict, session_path: Path) -> Path:
+    """Write a Horizon --session-file JSON for an already-validated CxW account.
+
+    Format per Horizon Launch API: {name, uuid, access_token[, user_type, xuid]}.
+    Ely.by accounts omit user_type (their token is verified by Ely.by-auth
+    servers); Microsoft accounts use user_type "msa". The client reads the
+    file once and deletes it, so write it immediately before launching."""
+    session = {"name": account["username"],
+               "uuid": str(account["uuid"]).replace("-", ""),
+               "access_token": account["access_token"]}
+    if account.get("type") == "microsoft":
+        session["user_type"] = "msa"
+    session_path = Path(session_path)
+    session_path.parent.mkdir(parents=True, exist_ok=True)
+    session_path.write_text(json.dumps(session), encoding="utf-8")
+    if os.name != "nt":
+        try:
+            os.chmod(session_path, 0o600)
+        except OSError:
+            pass
+    return session_path
+
+
+def ensure_horizon_prepared(mc_dir: str, progress=None, cancel=None, log=None) -> Path:
+    """Prepare Horizon resources from the user's own Minecraft 26.3 (Java 25 via resolve_java).
+
+    Preferred path: the Elyhorizon launcher CLI (`prepare --minecraft <dir>`),
+    which handles Mojang's republished version files itself. Fallback: the
+    upstream horizon-prepare binary, with the pinned-manifest fallback when
+    our downloaded 26.3.json is a variant Horizon does not know yet."""
+    resources = horizon_resources()
+    if resources is not None:
+        return resources
+    if progress:
+        progress(0, 0, f"Menyiapkan Java {HORIZON_JAVA_MAJOR}…")
+    java_exe = resolve_java(HORIZON_JAVA_MAJOR, True, progress, cancel)
+    java_home = str(Path(java_exe).parent.parent)
+    server_jar = _horizon_server_jar(Path(mc_dir), progress, cancel)
+    env = dict(os.environ)
+    env["JAVA_HOME"] = java_home
+    env["HORIZON_SERVER_JAR"] = str(server_jar)
+    env["HORIZON_MINECRAFT_DIR"] = str(mc_dir)
+    if progress:
+        progress(0, 0, "Menyiapkan resource Minecraft: Rust Edition dari Minecraft 26.3 milikmu…")
+
+    launcher_exe = horizon_launcher_executable()
+    if launcher_exe is not None:
+        code, lines = _run_horizon_command(
+            [str(launcher_exe), "prepare", "--minecraft", str(mc_dir)],
+            launcher_exe.parent, env, cancel, log, "horizon-prepare")
+        if code == 0:
+            resources = horizon_resources()
+            if resources is not None:
+                return resources
         raise RuntimeError(
-            f"horizon-prepare gagal (kode {proc.returncode}). Pastikan Minecraft {HORIZON_GAME_VERSION} "
+            f"Penyiapan Horizon gagal (kode {code}). Pastikan Minecraft {HORIZON_GAME_VERSION} "
+            f"milikmu sudah pernah dijalankan sekali dari launcher resmi.\n" + "\n".join(lines[-15:]))
+
+    prepare_exe = horizon_prepare_executable()
+    if prepare_exe is None:
+        raise RuntimeError("horizon-prepare/launcher tidak ditemukan — unduh Minecraft: Rust Edition dulu.")
+    root = prepare_exe.parent
+    applied = _horizon_apply_pinned_manifest_if_needed(root, mc_dir, progress)
+    cmd = [str(prepare_exe), "--prepare", "--server-jar", str(server_jar),
+           "--minecraft-dir", str(mc_dir), "--root", str(root)]
+    code, lines = _run_horizon_command(cmd, root, env, cancel, log, "horizon-prepare")
+    if code != 0 and not applied and "is not a 26.3 version file" in "\n".join(lines):
+        _horizon_apply_pinned_manifest(root, progress)
+        code, lines = _run_horizon_command(cmd, root, env, cancel, log, "horizon-prepare")
+    if code != 0:
+        tail = "\n".join(lines[-15:])
+        raise RuntimeError(
+            f"horizon-prepare gagal (kode {code}). Pastikan Minecraft {HORIZON_GAME_VERSION} "
             f"milikmu sudah pernah dijalankan sekali dari launcher resmi.\n{tail}")
     resources = horizon_resources()
     if resources is None:

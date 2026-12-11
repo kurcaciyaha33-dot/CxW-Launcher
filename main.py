@@ -3243,7 +3243,7 @@ class RustEditionTab(QWidget):
         row.addWidget(right, 0, 2)
         v.addWidget(bar)
 
-        note = QLabel("Minecraft: Rust Edition adalah Horizon — Minecraft 26.3 ditulis ulang dalam Rust oleh Horizon Team (LGPL-3.0). CxW mengunduh arsip game resminya dari GitHub Releases Horizon (bukan launcher Horizon), memverifikasi SHA-256, lalu menyiapkan resource dari salinan Minecraft: Java Edition 26.3 milikmu sendiri (pernah dijalankan sekali; Java 25 diunduh otomatis bila belum ada). Horizon bukan produk resmi Mojang/Microsoft.")
+        note = QLabel("Minecraft: Rust Edition adalah Horizon — Minecraft 26.3 ditulis ulang dalam Rust oleh Horizon Team (LGPL-3.0). CxW mengunduh arsip game Elyhorizon dari GitHub Releases (build Horizon dengan dukungan login Ely.by; bukan launcher Horizon-nya), memverifikasi SHA-256, lalu menyiapkan resource dari salinan Minecraft: Java Edition 26.3 milikmu sendiri (pernah dijalankan sekali; Java 25 diunduh otomatis bila belum ada). Akun aktif CxW (Ely.by/Microsoft/Offline) diteruskan ke game lewat session-file Horizon. Horizon bukan produk resmi Mojang/Microsoft.")
         note.setObjectName("subtle"); note.setWordWrap(True); note.setContentsMargins(28, 24, 28, 24)
         v.addWidget(note); v.addStretch(1)
         layout = QVBoxLayout(self); layout.setContentsMargins(0, 0, 0, 0)
@@ -3275,10 +3275,12 @@ class RustEditionTab(QWidget):
             self.status.setText("Minecraft: Rust Edition (Horizon) belum diunduh. Tekan Play atau Unduh untuk mengambil build resmi dari GitHub.")
             self.download_btn.setText("Unduh Minecraft: Rust Edition…")
         elif not status["prepared"]:
-            self.status.setText(f"Terunduh (Horizon{version}) — tekan Play untuk menyiapkan dari Minecraft 26.3 milikmu (Java 25 otomatis).")
+            label = "Elyhorizon" if status.get("source") == "elyhorizon" else "Horizon"
+            self.status.setText(f"Terunduh ({label}{version}) — tekan Play untuk menyiapkan dari Minecraft 26.3 milikmu (Java 25 otomatis).")
             self.download_btn.setText("Perbarui dari GitHub…")
         elif runnable:
-            self.status.setText(f"Siap dijalankan · Horizon{version} · Minecraft 26.3 ditulis ulang dalam Rust · tanpa JVM")
+            label = "Elyhorizon" if status.get("source") == "elyhorizon" else "Horizon"
+            self.status.setText(f"Siap dijalankan · {label}{version} · Minecraft 26.3 ditulis ulang dalam Rust · tanpa JVM")
             self.download_btn.setText("Perbarui dari GitHub…")
         else:
             self.status.setText("Executable Horizon tidak ditandai dapat dijalankan.")
@@ -3369,11 +3371,43 @@ class RustEditionTab(QWidget):
         if os.name != "nt" and not os.access(executable, os.X_OK):
             self._refresh_status()
             return
+        if configured_override:
+            self._launch_client([str(executable)])
+            return
+        acc = self.ctx.accounts.active
+        if acc and acc.get("type") in ("elyby", "microsoft"):
+            # Validasi/refresh sesi dulu (background), lalu serahkan ke client
+            # lewat --session-file (format Launch API Horizon; Ely.by didukung
+            # oleh client Elyhorizon). Token tidak pernah lewat command line.
+            self.play.setEnabled(False)
+            self.status.setText("Memvalidasi sesi akun…")
+            session_path = launcher_core.HORIZON_DIR / "horizon-session.json"
+
+            def _make_session():
+                self.ctx.accounts.ensure_valid(acc, config.AZURE_CLIENT_ID)
+                return launcher_core.horizon_session_for_account(acc, session_path)
+
+            run_async(_make_session,
+                      lambda p: self._launch_client(
+                          [str(executable), "--resources", str(resources), "--session-file", str(p)]),
+                      self._on_session_failed)
+            return
+        command = [str(executable), "--resources", str(resources)]
+        if acc and acc.get("type") == "offline":
+            command += ["--name", acc["username"]]
+        self._launch_client(command)
+
+    def _on_session_failed(self, message):
+        self.status.setText(f"Sesi akun gagal divalidasi: {message}")
+        self.ctx.log.emit(f"[rust-edition] session failed: {message}")
+        QMessageBox.warning(self, config.JAVA_RUST_REWRITE_NAME,
+                            f"Sesi akun gagal divalidasi:\n{message}")
+        self._refresh_status()
+
+    def _launch_client(self, command):
+        executable = Path(command[0])
         try:
             self._rust_log_path.parent.mkdir(parents=True, exist_ok=True)
-            command = [str(executable)]
-            if not configured_override:
-                command += ["--resources", str(resources)]
             with self._rust_log_path.open("w", encoding="utf-8") as game_log:
                 self._rust_process = subprocess.Popen(
                     command, cwd=str(executable.parent),
@@ -3388,6 +3422,8 @@ class RustEditionTab(QWidget):
             self._rust_process = None
             self.status.setText("Native game could not be started.")
             QMessageBox.warning(self, config.JAVA_RUST_REWRITE_NAME, f"Tidak dapat membuka game: {exc}")
+        finally:
+            self.play.setEnabled(True)
 
     def _check_rust_process(self):
         process = self._rust_process
