@@ -6,6 +6,7 @@ import platform
 import re
 import sys
 import subprocess
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -24,6 +25,7 @@ import config
 import launcher_auth
 import launcher_core
 import modrinth_client
+import sync_package
 import update_service
 import skin_viewer_3d
 import ui_styles
@@ -1520,6 +1522,31 @@ class ModDownloadWorker(QThread):
             self.failed.emit(str(e))
 
 
+class SyncWorker(QThread):
+    """Jalankan operasi sync berat di background; UI tetap responsif, bisa dibatalkan."""
+    progress = pyqtSignal(int, int, str)
+    done = pyqtSignal(object)
+    failed = pyqtSignal(str)
+
+    def __init__(self, fn, parent=None):
+        super().__init__(parent)
+        self._fn = fn
+        self.cancel_event = threading.Event()
+
+    def run(self):
+        def progress(done, total, text=""):
+            self.progress.emit(int(done), int(total), str(text))
+        try:
+            result = self._fn(progress, self.cancel_event)
+        except Exception as e:  # noqa: BLE001
+            self.failed.emit(str(e) or e.__class__.__name__)
+            return
+        self.done.emit(result)
+
+    def request_cancel(self):
+        self.cancel_event.set()
+
+
 class ModItem(QWidget):
     def __init__(self, hit, on_install, installed=False, project_type="mod"):
         super().__init__()
@@ -2114,6 +2141,288 @@ class UpdatePage(QWidget):
         self.status.setText(f"Unduhan gagal: {message}")
 
 
+class ExportSyncDialog(QDialog):
+    def __init__(self, ctx, parent=None):
+        super().__init__(parent)
+        self.ctx = ctx
+        self._worker = None
+        self.setWindowTitle("Ekspor Sync")
+        self.setMinimumSize(560, 420)
+        v = QVBoxLayout(self); v.setContentsMargins(22, 18, 22, 18); v.setSpacing(12)
+        intro = QLabel("Buat paket .zip untuk dipindahkan ke HP/perangkat lain. Akun hanya "
+                       "menyimpan nama & tipe (offline dibuat ulang lokal; Ely.by/Microsoft "
+                       "perlu login ulang di perangkat tujuan). Mod dari Modrinth disimpan "
+                       "sebagai referensi + hash dan diunduh ulang saat impor.")
+        intro.setWordWrap(True); intro.setObjectName("subtle"); v.addWidget(intro)
+        v.addWidget(QLabel("Instalasi yang disertakan:"))
+        self.list = QListWidget()
+        for inst in ctx.instances:
+            item = QListWidgetItem(f"{inst['name']}   {describe(inst)}")
+            item.setData(Qt.ItemDataRole.UserRole, inst["id"])
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked)
+            self.list.addItem(item)
+        if not ctx.instances:
+            lbl = QLabel("Belum ada instalasi. Buat instalasi dulu di tab Installations.")
+            lbl.setObjectName("subtle"); v.addWidget(lbl)
+        v.addWidget(self.list, 1)
+        self.saves_chk = QCheckBox("Sertakan folder saves/ (dunia)")
+        self.config_chk = QCheckBox("Sertakan folder config/")
+        v.addWidget(self.saves_chk); v.addWidget(self.config_chk)
+        self.status = QLabel(""); self.status.setWordWrap(True); self.status.setObjectName("subtle")
+        self.bar = QProgressBar(); self.bar.hide()
+        v.addWidget(self.status); v.addWidget(self.bar)
+        row = QHBoxLayout()
+        self.export_btn = QPushButton("Pilih tujuan & ekspor…"); self.export_btn.setObjectName("primary")
+        self.export_btn.setEnabled(bool(ctx.instances))
+        self.export_btn.clicked.connect(self._start)
+        self.cancel_btn = QPushButton("Batalkan"); self.cancel_btn.hide()
+        self.cancel_btn.clicked.connect(lambda: self._worker and self._worker.request_cancel())
+        self.log_btn = QPushButton("Lihat Log"); self.log_btn.hide()
+        self.log_btn.clicked.connect(self._open_log)
+        close_btn = QPushButton("Tutup"); close_btn.clicked.connect(self.reject)
+        row.addWidget(self.export_btn); row.addWidget(self.cancel_btn); row.addWidget(self.log_btn)
+        row.addStretch(1); row.addWidget(close_btn)
+        v.addLayout(row)
+
+    def _selected(self):
+        ids = {self.list.item(i).data(Qt.ItemDataRole.UserRole)
+               for i in range(self.list.count())
+               if self.list.item(i).checkState() == Qt.CheckState.Checked}
+        return [i for i in self.ctx.instances if i["id"] in ids]
+
+    def _start(self):
+        selected = self._selected()
+        if not selected:
+            self.status.setText("Pilih minimal satu instalasi.")
+            return
+        default_name = f"CxW-Sync-{datetime.now():%Y%m%d}.zip"
+        dest, _ = QFileDialog.getSaveFileName(self, "Simpan paket sync", default_name, "CxW Sync (*.zip)")
+        if not dest:
+            return
+        ctx = self.ctx
+        fn = lambda progress, cancel: sync_package.export_sync(  # noqa: E731
+            dest, selected, ctx.settings.data, ctx.accounts.accounts, ctx.game_dir,
+            self.saves_chk.isChecked(), self.config_chk.isChecked(), progress, cancel)
+        self.export_btn.setEnabled(False); self.cancel_btn.show(); self.log_btn.hide(); self.bar.show()
+        self.status.setText(f"Menulis {dest}…")
+        self._worker = SyncWorker(fn, self)
+        self._worker.progress.connect(self._progress)
+        self._worker.done.connect(lambda p: self._finished(p, dest))
+        self._worker.failed.connect(self._failed)
+        self._worker.start()
+
+    def _progress(self, done, total, text):
+        if total > 0:
+            self.bar.setRange(0, total); self.bar.setValue(done)
+        else:
+            self.bar.setRange(0, 0)
+        if text:
+            self.status.setText(text)
+
+    def _finished(self, _result, dest):
+        self.bar.setRange(0, 100); self.bar.setValue(100)
+        self.cancel_btn.setEnabled(False)
+        self.status.setText(f"Selesai: {dest}")
+        self.ctx.log.emit(f"[sync] paket ekspor dibuat: {dest}")
+        QMessageBox.information(self, "Ekspor Sync selesai", f"Paket sync tersimpan di:\n{dest}")
+
+    def _failed(self, message):
+        self.cancel_btn.setEnabled(False)
+        self.bar.hide(); self.export_btn.setEnabled(True)
+        self.status.setText(f"Ekspor gagal: {message}")
+        self.log_btn.show()
+        self.ctx.log.emit(f"[sync] ekspor gagal: {message}")
+
+    def _open_log(self):
+        self.hide()
+        win = self.window()
+        if hasattr(win, "stack"):
+            win.stack.setCurrentIndex(7)
+
+
+class ImportSyncDialog(QDialog):
+    def __init__(self, ctx, parent=None):
+        super().__init__(parent)
+        self.ctx = ctx
+        self._worker = None
+        self._preview = None
+        self._zip_path = None
+        self._conflict_combos = {}
+        self.setWindowTitle("Impor Sync")
+        self.setMinimumSize(620, 480)
+        v = QVBoxLayout(self); v.setContentsMargins(22, 18, 22, 18); v.setSpacing(12)
+        intro = QLabel("Pilih paket .zip dari Ekspor Sync. Isi akan divalidasi dan ditampilkan "
+                       "dulu sebelum dipasang. Nama instalasi yang bentrok bisa diganti nama, "
+                       "ditimpakan, atau dilewati.")
+        intro.setWordWrap(True); intro.setObjectName("subtle"); v.addWidget(intro)
+        self.pick_btn = QPushButton("Pilih file .zip…"); self.pick_btn.setObjectName("primary")
+        self.pick_btn.clicked.connect(self._pick)
+        v.addWidget(self.pick_btn)
+        self.preview_box = QVBoxLayout()
+        self.preview_label = QLabel("Belum ada paket dipilih.")
+        self.preview_label.setWordWrap(True); self.preview_label.setObjectName("subtle")
+        self.preview_box.addWidget(self.preview_label)
+        self.instance_list = QListWidget(); self.instance_list.setMinimumHeight(150)
+        self.preview_box.addWidget(self.instance_list, 1)
+        self.accounts_label = QLabel(""); self.accounts_label.setWordWrap(True)
+        self.settings_label = QLabel(""); self.settings_label.setObjectName("subtle")
+        self.preview_box.addWidget(self.accounts_label); self.preview_box.addWidget(self.settings_label)
+        v.addLayout(self.preview_box, 1)
+        self.status = QLabel(""); self.status.setWordWrap(True); self.status.setObjectName("subtle")
+        self.bar = QProgressBar(); self.bar.hide()
+        v.addWidget(self.status); v.addWidget(self.bar)
+        row = QHBoxLayout()
+        self.import_btn = QPushButton("Impor"); self.import_btn.setObjectName("primary")
+        self.import_btn.setEnabled(False); self.import_btn.clicked.connect(self._start_import)
+        self.cancel_btn = QPushButton("Batalkan"); self.cancel_btn.hide()
+        self.cancel_btn.clicked.connect(lambda: self._worker and self._worker.request_cancel())
+        self.log_btn = QPushButton("Lihat Log"); self.log_btn.hide()
+        self.log_btn.clicked.connect(self._open_log)
+        close_btn = QPushButton("Tutup"); close_btn.clicked.connect(self.reject)
+        row.addWidget(self.import_btn); row.addWidget(self.cancel_btn); row.addWidget(self.log_btn)
+        row.addStretch(1); row.addWidget(close_btn)
+        v.addLayout(row)
+
+    def _pick(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Pilih paket sync", "", "CxW Sync (*.zip)")
+        if not path:
+            return
+        self._zip_path = path
+        self.pick_btn.setEnabled(False); self.bar.show(); self.bar.setRange(0, 0)
+        self.status.setText("Memvalidasi paket…")
+        self._worker = SyncWorker(lambda p, c: sync_package.inspect_package(path), self)
+        self._worker.progress.connect(lambda d, t, txt: self.status.setText(txt or "Memvalidasi paket…"))
+        self._worker.done.connect(self._preview_loaded)
+        self._worker.failed.connect(self._failed)
+        self._worker.start()
+
+    def _preview_loaded(self, preview):
+        self._preview = preview
+        self.bar.hide(); self.pick_btn.setEnabled(True)
+        man = preview["manifest"]
+        self.preview_label.setText(
+            f"Paket oleh CxW {man.get('launcherVersion', '?')} · {man.get('platform', '?')} · "
+            f"dibuat {str(man.get('createdAt', ''))[:19].replace('T', ' ')} · "
+            f"{preview['entryCount']} file · {preview['totalBytes'] / (1024 * 1024):.1f} MB")
+        self.instance_list.clear(); self._conflict_combos = {}
+        existing = {i["name"].lower(): i for i in self.ctx.instances}
+        for entry in preview["instances"]:
+            data = entry["data"]
+            counts = ", ".join(f"{len(data.get(k) or [])} {k}" for k in sync_package.CONTENT_KINDS
+                               if data.get(k))
+            text = f"{data.get('name')} — MC {data.get('mcVersion')} · {data.get('loader')}" + (f" · {counts}" if counts else "")
+            row_widget = QWidget(); lay = QHBoxLayout(row_widget); lay.setContentsMargins(4, 2, 4, 2)
+            lay.addWidget(QLabel(text), 1)
+            combo = QComboBox()
+            combo.addItem("Ganti nama otomatis", "rename")
+            combo.addItem("Timpa yang lama", "overwrite")
+            combo.addItem("Lewati", "skip")
+            clashes = str(data.get("name", "")).lower() in existing
+            combo.setEnabled(clashes)
+            combo.setToolTip("Nama bentrok dengan instalasi yang sudah ada." if clashes else "Tidak ada bentrok nama.")
+            lay.addWidget(combo)
+            item = QListWidgetItem(); item.setSizeHint(QSize(0, 40))
+            self.instance_list.addItem(item); self.instance_list.setItemWidget(item, row_widget)
+            self._conflict_combos[str(data.get("name", ""))] = combo
+        acc_lines = []
+        for a in preview["accounts"]:
+            note = "dibuat ulang lokal" if a["type"] == "offline" else "perlu login ulang di perangkat ini"
+            acc_lines.append(f"• {a['username']} ({a['type']}) — {note}")
+        self.accounts_label.setText("Akun dalam paket:\n" + "\n".join(acc_lines) if acc_lines else "Tidak ada akun dalam paket.")
+        keys = ", ".join(sorted(preview["settings"].keys()))
+        self.settings_label.setText(f"Setting yang akan diterapkan: {keys or 'tidak ada'}")
+        self.import_btn.setEnabled(True)
+        self.status.setText("Paket valid. Periksa isi, lalu klik Impor.")
+
+    def _start_import(self):
+        if not self._preview:
+            return
+        choices = {name: combo.currentData() for name, combo in self._conflict_combos.items()}
+        existing = {i["name"].lower(): (i, Path(self.ctx.game_dir(i))) for i in self.ctx.instances}
+        zip_path = self._zip_path
+        fn = lambda progress, cancel: sync_package.import_sync(  # noqa: E731
+            zip_path, config.INSTANCES_DIR, existing,
+            lambda name: choices.get(name, "rename"), progress, cancel)
+        self.import_btn.setEnabled(False); self.pick_btn.setEnabled(False)
+        self.cancel_btn.show(); self.log_btn.hide(); self.bar.show(); self.bar.setRange(0, 0)
+        self.status.setText("Mengimpor…")
+        self._worker = SyncWorker(fn, self)
+        self._worker.progress.connect(self._progress)
+        self._worker.done.connect(self._import_finished)
+        self._worker.failed.connect(self._failed)
+        self._worker.start()
+
+    def _progress(self, done, total, text):
+        if total > 0:
+            self.bar.setRange(0, total); self.bar.setValue(done)
+        else:
+            self.bar.setRange(0, 0)
+        if text:
+            self.status.setText(text)
+
+    def _import_finished(self, result):
+        self.bar.setRange(0, 100); self.bar.setValue(100)
+        self.cancel_btn.setEnabled(False)
+        ctx = self.ctx
+        imported_names, relogin = [], []
+        for action in result["actions"]:
+            if action["action"] == "skip":
+                continue
+            if action["action"] == "overwrite" and action.get("replacedId"):
+                ctx.instances = [i for i in ctx.instances if i["id"] != action["replacedId"]]
+            ctx.instances.append(action["record"])
+            imported_names.append(action["finalName"])
+        if imported_names:
+            ctx.save_instances()
+            ctx.select(action_record_id(ctx, imported_names[0]))
+        for key, value in result["settings"].items():
+            ctx.settings.set(key, value)
+        if result["settings"]:
+            ctx.settings.save()
+        for acc in result["accounts"]:
+            if acc["type"] == "offline":
+                exists = any(a["type"] == "offline" and a["username"] == acc["username"]
+                             for a in ctx.accounts.accounts)
+                if not exists:
+                    try:
+                        ctx.accounts.add(launcher_auth.offline_login(acc["username"]))
+                    except launcher_auth.AuthError as exc:
+                        relogin.append(f"{acc['username']}: {exc}")
+            else:
+                relogin.append(f"{acc['username']} ({acc['type']})")
+        if result["accounts"]:
+            ctx.account_changed.emit()
+        summary = [f"Instalasi diimpor: {', '.join(imported_names) or 'tidak ada'}"]
+        if relogin:
+            summary.append("Akun yang perlu login ulang di perangkat ini: " + ", ".join(relogin))
+        if result["errors"]:
+            summary.append("Catatan:\n" + "\n".join(result["errors"][:8]))
+            for err in result["errors"]:
+                ctx.log.emit(f"[sync] {err}")
+        self.status.setText("\n".join(summary))
+        ctx.log.emit(f"[sync] impor selesai: {imported_names}")
+        QMessageBox.information(self, "Impor Sync selesai", "\n".join(summary))
+
+    def _failed(self, message):
+        self.bar.hide(); self.pick_btn.setEnabled(True); self.import_btn.setEnabled(bool(self._preview))
+        self.cancel_btn.setEnabled(False)
+        self.status.setText(f"Gagal: {message}")
+        self.log_btn.show()
+        self.ctx.log.emit(f"[sync] impor gagal: {message}")
+
+    def _open_log(self):
+        self.hide()
+        win = self.window()
+        if hasattr(win, "stack"):
+            win.stack.setCurrentIndex(7)
+
+
+def action_record_id(ctx, final_name):
+    inst = next((i for i in ctx.instances if i["name"] == final_name), None)
+    return inst["id"] if inst else ""
+
+
 class SettingsPage(QWidget):
     open_log_requested = pyqtSignal()
 
@@ -2146,6 +2455,17 @@ class SettingsPage(QWidget):
         self.java_fetch_btn.setToolTip("Mengunduh Eclipse Temurin JRE untuk setiap versi Java yang didukung ke folder runtimes; runtime yang sudah sesuai dilewati.")
         self.java_fetch_btn.clicked.connect(self._download_all_runtimes)
         gv.addWidget(self.java_fetch_btn)
+        sync_title = QLabel("SINKRONISASI HP ↔ PC"); sync_title.setObjectName("aboutSection")
+        gv.addWidget(sync_title)
+        sync_row = QHBoxLayout(); sync_row.setSpacing(8)
+        self.sync_export_btn = QPushButton("Ekspor Sync…")
+        self.sync_export_btn.setObjectName("ghost"); self.sync_export_btn.setFixedWidth(180)
+        self.sync_export_btn.clicked.connect(self._export_sync)
+        self.sync_import_btn = QPushButton("Impor Sync…")
+        self.sync_import_btn.setObjectName("ghost"); self.sync_import_btn.setFixedWidth(180)
+        self.sync_import_btn.clicked.connect(self._import_sync)
+        sync_row.addWidget(self.sync_export_btn); sync_row.addWidget(self.sync_import_btn); sync_row.addStretch(1)
+        gv.addLayout(sync_row)
         open_log = QPushButton("Open game output log")
         open_log.setObjectName("ghost")
         open_log.setFixedWidth(220)
@@ -2268,6 +2588,14 @@ class SettingsPage(QWidget):
             self.ctx.log.emit(f"[java] gagal menyiapkan runtime: {m}")))
         self._java_worker = worker
         worker.start()
+
+    def _export_sync(self):
+        self._sync_dialog = ExportSyncDialog(self.ctx, self.window())
+        self._sync_dialog.exec()
+
+    def _import_sync(self):
+        self._sync_dialog = ImportSyncDialog(self.ctx, self.window())
+        self._sync_dialog.exec()
 
     def _browse(self):
         p = QFileDialog.getExistingDirectory(self, "Pilih folder .minecraft")
