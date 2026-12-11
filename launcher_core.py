@@ -519,9 +519,18 @@ def install_optifine(mc_version: str, mc_dir: str, java: str, log) -> str:
     return new[0]
 
 
-def prepare_instance(inst: dict, mc_dir: str, java_for, callback: dict, log) -> str:
-    """Pastikan versi + loader terpasang; kembalikan id versi yang akan dijalankan."""
+def prepare_instance(inst: dict, mc_dir: str, java_for, callback: dict, log, cancel=None) -> str:
+    """Pastikan versi + loader terpasang; kembalikan id versi yang akan dijalankan.
+
+    cancel (threading.Event) diperiksa di antara tahap: unduhan versi/library/
+    assets di dalam satu panggilan minecraft-launcher-lib tidak bisa disela,
+    tetapi tahap berikutnya (loader/Java) tidak dimulai setelah dibatalkan."""
     import minecraft_launcher_lib as mll
+
+    def _check_cancel():
+        if cancel is not None and cancel.is_set():
+            raise JavaDownloadCancelled("Instalasi dibatalkan oleh pengguna.")
+
     ensure_launcher_profiles(mc_dir)
     mc, loader = inst["version"], inst["loader"].lower()
     vid = inst.get("installed_id")
@@ -537,12 +546,15 @@ def prepare_instance(inst: dict, mc_dir: str, java_for, callback: dict, log) -> 
         inst.pop("installed_id", None)
     # Loader installers also run on a JVM. Prefer Mojang's version metadata so
     # the installer receives the same Java major that the selected game needs.
+    _check_cancel()
     java = None if loader == "vanilla" else java_for(required_java_major(mc, mc_dir, mc))
+    _check_cancel()
     if loader == "vanilla":
         mll.install.install_minecraft_version(mc, mc_dir, callback=callback)
         vid = mc
     elif loader == "optifine":
         mll.install.install_minecraft_version(mc, mc_dir, callback=callback)
+        _check_cancel()
         vid = install_optifine(mc, mc_dir, java, log)
     else:
         ml = mll.mod_loader.get_mod_loader(loader)

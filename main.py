@@ -4,6 +4,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import sys
 import subprocess
 import threading
@@ -150,6 +151,7 @@ class LaunchWorker(QThread):
     progress = pyqtSignal(int, int)
     log = pyqtSignal(str)
     error = pyqtSignal(str)
+    cancelled = pyqtSignal()
     started_game = pyqtSignal()
     finished_game = pyqtSignal(int)
 
@@ -158,6 +160,22 @@ class LaunchWorker(QThread):
         self.ctx, self.inst, self.account = ctx, inst, account
         self.proc = None
         self._max = 1
+        self.cancel_event = threading.Event()
+
+    def request_cancel(self):
+        self.cancel_event.set()
+        self.stop()
+
+    def _cleanup_new_versions(self, mc_dir, before_ids):
+        """Hapus folder versi yang dibuat percobaan ini (file setengah jadi)."""
+        try:
+            new_ids = launcher_core.installed_ids(mc_dir) - before_ids
+        except Exception:  # noqa: BLE001 - pembersihan best-effort
+            return
+        for vid in new_ids:
+            shutil.rmtree(Path(mc_dir) / "versions" / vid, ignore_errors=True)
+            if new_ids:
+                self.log.emit(f"[install] membersihkan versi setengah jadi: {vid}")
 
     def _set_max(self, m):
         self._max = max(int(m), 1)
@@ -181,9 +199,20 @@ class LaunchWorker(QThread):
                 if custom:
                     self.log.emit(f"Java kustom dari installation (MORE OPTIONS): {custom}")
                     return custom
-                return launcher_core.resolve_java(major, s.get("auto_download_java"), self._java_progress)
+                return launcher_core.resolve_java(major, s.get("auto_download_java"),
+                                                  self._java_progress, self.cancel_event)
 
-            vid = launcher_core.prepare_instance(self.inst, mc_dir, java_for, cb, self.log.emit)
+            before_ids = launcher_core.installed_ids(mc_dir)
+            try:
+                vid = launcher_core.prepare_instance(self.inst, mc_dir, java_for, cb, self.log.emit,
+                                                     self.cancel_event)
+            except BaseException:
+                self._cleanup_new_versions(mc_dir, before_ids)
+                raise
+            if self.cancel_event.is_set():
+                self._cleanup_new_versions(mc_dir, before_ids)
+                self.cancelled.emit()
+                return
             required_java = launcher_core.required_java_major(vid, mc_dir, self.inst["version"])
             java = java_for(required_java)
             extra = []
@@ -214,8 +243,13 @@ class LaunchWorker(QThread):
             code = self.proc.wait()
             launcher_core.scrub_session_tokens(self.ctx.game_dir(self.inst))
             self.finished_game.emit(code)
+        except launcher_core.JavaDownloadCancelled:
+            self.cancelled.emit()
         except Exception as e:  # noqa: BLE001
-            self.error.emit(str(e) or e.__class__.__name__)
+            if self.cancel_event.is_set():
+                self.cancelled.emit()
+            else:
+                self.error.emit(str(e) or e.__class__.__name__)
 
     def stop(self):
         if self.proc and self.proc.poll() is None:
@@ -234,6 +268,8 @@ class Ctx(QObject):
     task_activity = pyqtSignal(str, str, str, int, int, bool)
     game_started = pyqtSignal()
     game_finished = pyqtSignal(int)
+    install_failed = pyqtSignal(str)
+    install_cancelled = pyqtSignal()
     login_requested = pyqtSignal()
     error_occurred = pyqtSignal(str)
 
@@ -244,6 +280,7 @@ class Ctx(QObject):
         self.instances = config.load_instances()
         self.content = {"news": [], "games": []}
         self.worker = None
+        self.launch_target = None
 
     # ---- instance
     @property
@@ -312,6 +349,7 @@ class Ctx(QObject):
         if not acc:
             self.login_requested.emit()
             return
+        self.launch_target = inst
         w = LaunchWorker(self, inst, acc)
         w.status.connect(self.launch_status)
         w.progress.connect(self.launch_progress)
@@ -319,7 +357,11 @@ class Ctx(QObject):
         w.progress.connect(lambda done, total: self.report_activity(
             "java-launch", "Minecraft Java", "Mengunduh dan menyiapkan file versi game...", done, total))
         w.log.connect(self.log)
-        w.error.connect(lambda message: (self.finish_activity("java-launch", f"Gagal: {message}"), self._on_error(message)))
+        w.cancelled.connect(lambda: (self.finish_activity("java-launch", "Instalasi dibatalkan."),
+                                     self.log.emit("[install] dibatalkan pengguna; file setengah jadi dibersihkan."),
+                                     self.install_cancelled.emit()))
+        w.error.connect(lambda message: (self.finish_activity("java-launch", f"Gagal: {message}"),
+                                         self.install_failed.emit(message), self._on_error(message)))
         w.started_game.connect(lambda: (self.finish_activity("java-launch", "Minecraft sedang berjalan."), self._on_started(inst)))
         w.finished_game.connect(lambda code: (self.finish_activity("java-launch", f"Minecraft berhenti (kode {code})."), self._on_finished(code)))
         w.finished.connect(lambda: self.busy_changed.emit(False))
@@ -344,6 +386,10 @@ class Ctx(QObject):
     def stop_game(self):
         if self.worker:
             self.worker.stop()
+
+    def cancel_install(self):
+        if self.worker:
+            self.worker.request_cancel()
 
 
 # =============================================================== widget bersama
@@ -651,6 +697,169 @@ def about_link_button(icon_name, text, url):
 
 
 # =============================================================== dialog
+class InstallProgressDialog(QDialog):
+    """Layar instalasi: tahap per langkah + progress total, kecepatan/sisa,
+    Batal yang benar-benar menghentikan (termasuk unduhan Java), dan pada
+    error: pesan jelas + Coba Lagi + Lihat Log.
+
+    Audit layar lama: progress hanya di status bar 168px tanpa tahap, tanpa
+    kecepatan/sisa ukuran, tanpa tombol batal selama instalasi, dan error
+    hanya QMessageBox generik tanpa jalan keluar.
+    """
+
+    STAGES = (("Versi", ("versi", "version", ".json")),
+              ("Library", ("librar",)),
+              ("Assets", ("asset",)),
+              ("Loader", ("fabric", "forge", "quilt", "neoforge", "optifine", "loader")),
+              ("Java", ("java", "jre", "jdk", "temurin", "adoptium")))
+
+    def __init__(self, ctx, on_open_log, parent=None):
+        super().__init__(parent)
+        self.ctx = ctx
+        self._on_open_log = on_open_log
+        self._state = "running"
+        self._last_done, self._last_total, self._last_at, self._speed = 0, 0, 0.0, None
+        self.setWindowTitle("Menginstal — CxW Launcher")
+        self.setModal(True)
+        self.setMinimumWidth(540)
+        v = QVBoxLayout(self); v.setContentsMargins(24, 20, 24, 20); v.setSpacing(12)
+        self.stage_title = QLabel("Menginstal Minecraft…"); self.stage_title.setObjectName("h2")
+        v.addWidget(self.stage_title)
+        stages_row = QHBoxLayout(); stages_row.setSpacing(6)
+        self._stage_labels = {}
+        for name, _keys in self.STAGES:
+            lbl = QLabel(name); lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            lbl.setStyleSheet("QLabel{background:#232323;border:1px solid #3B3B3B;border-radius:4px;padding:4px 10px;color:#A0A0A0;}")
+            self._stage_labels[name] = lbl
+            stages_row.addWidget(lbl)
+        stages_row.addStretch(1)
+        v.addLayout(stages_row)
+        self.status_label = QLabel("Memeriksa sesi akun…"); self.status_label.setWordWrap(True)
+        self.status_label.setObjectName("subtle"); v.addWidget(self.status_label)
+        self.stats_label = QLabel(""); self.stats_label.setObjectName("subtle"); v.addWidget(self.stats_label)
+        self.bar = QProgressBar(); self.bar.setFixedHeight(18); v.addWidget(self.bar)
+        row = QHBoxLayout()
+        self.cancel_btn = QPushButton("Batal"); self.cancel_btn.clicked.connect(self._cancel)
+        self.retry_btn = QPushButton("Coba Lagi"); self.retry_btn.setObjectName("primary"); self.retry_btn.hide()
+        self.retry_btn.clicked.connect(self._retry)
+        self.log_btn = QPushButton("Lihat Log"); self.log_btn.hide(); self.log_btn.clicked.connect(self._open_log)
+        self.close_btn = QPushButton("Tutup"); self.close_btn.hide(); self.close_btn.clicked.connect(self.reject)
+        row.addWidget(self.cancel_btn); row.addWidget(self.retry_btn); row.addWidget(self.log_btn)
+        row.addStretch(1); row.addWidget(self.close_btn)
+        v.addLayout(row)
+        ctx.launch_status.connect(self._on_status)
+        ctx.launch_progress.connect(self._on_progress)
+        ctx.install_failed.connect(self._on_failed)
+        ctx.install_cancelled.connect(self._on_cancelled)
+        ctx.game_started.connect(self._on_game_started)
+
+    def reset(self):
+        self._state = "running"
+        self._last_done, self._last_total, self._last_at, self._speed = 0, 0, 0.0, None
+        self.stage_title.setText("Menginstal Minecraft…")
+        self.status_label.setText("Memeriksa sesi akun…")
+        self.stats_label.setText("")
+        self.bar.setRange(0, 0); self.bar.setValue(0)
+        self.cancel_btn.show(); self.cancel_btn.setEnabled(True)
+        self.retry_btn.hide(); self.log_btn.hide(); self.close_btn.hide()
+        self._set_stage("Versi")
+
+    def _set_stage(self, name):
+        for stage, lbl in self._stage_labels.items():
+            active = stage == name
+            lbl.setStyleSheet(
+                "QLabel{background:#3C8527;border:1px solid #1D4D13;border-radius:4px;padding:4px 10px;color:#FFFFFF;font-weight:700;}"
+                if active else
+                "QLabel{background:#232323;border:1px solid #3B3B3B;border-radius:4px;padding:4px 10px;color:#A0A0A0;}")
+
+    @staticmethod
+    def _fmt_bytes(value):
+        return f"{value / (1024 * 1024):.1f} MB" if value >= 1024 * 1024 else f"{value / 1024:.0f} KB"
+
+    def _on_status(self, text):
+        if self._state != "running":
+            return
+        self.status_label.setText(text)
+        low = text.lower()
+        stage = "Versi"
+        for name, keys in self.STAGES:
+            if any(k in low for k in keys):
+                stage = name
+                break
+        self._set_stage(stage)
+        self.stage_title.setText(f"Menginstal — {stage}")
+
+    def _on_progress(self, done, total):
+        if self._state != "running":
+            return
+        now = time.monotonic()
+        if total > 0:
+            self.bar.setRange(0, total); self.bar.setValue(done)
+        else:
+            self.bar.setRange(0, 0)
+        if total > 10000:  # byte mode (unduhan Java/file besar)
+            if done > self._last_done and self._last_at:
+                dt = now - self._last_at
+                if dt > 0:
+                    inst = (done - self._last_done) / dt
+                    self._speed = inst if self._speed is None else 0.7 * self._speed + 0.3 * inst
+            self._last_done, self._last_total, self._last_at = done, total, now
+            stats = f"{self._fmt_bytes(done)} / {self._fmt_bytes(total)}"
+            if self._speed:
+                eta = int((total - done) / self._speed) if total > done else 0
+                stats += f" · {self._fmt_bytes(self._speed)}/dtk · sisa ~{eta} dtk"
+            self.stats_label.setText(stats)
+        elif total > 0:
+            self.stats_label.setText(f"{done} / {total} item")
+
+    def _show_end_buttons(self, retry):
+        self.cancel_btn.hide(); self.close_btn.show(); self.log_btn.show()
+        if retry:
+            self.retry_btn.show()
+        self.bar.setRange(0, 100); self.bar.setValue(100 if self._state == "started" else 0)
+
+    def _on_failed(self, message):
+        self._state = "error"
+        self.stage_title.setText("Instalasi gagal")
+        self.status_label.setText(message)
+        self.stats_label.setText("Periksa koneksi internet, lalu coba lagi. Detail lengkap ada di log.")
+        self._show_end_buttons(retry=True)
+
+    def _on_cancelled(self):
+        if self._state in ("error", "started"):
+            return
+        self._state = "cancelled"
+        self.stage_title.setText("Instalasi dibatalkan")
+        self.status_label.setText("Proses dihentikan. Folder versi setengah jadi sudah dibersihkan; "
+                                  "unduhan Java yang terputus bisa dilanjutkan (resume) nanti.")
+        self._show_end_buttons(retry=True)
+
+    def _on_game_started(self):
+        self._state = "started"
+        self.stage_title.setText("Minecraft berjalan…")
+        self.status_label.setText("Selamat bermain!")
+        self.hide()
+
+    def on_worker_finished(self):
+        if self._state == "running":
+            self.hide()
+
+    def _cancel(self):
+        self.cancel_btn.setEnabled(False)
+        self.status_label.setText("Membatalkan… (tahap unduhan yang sedang berjalan diselesaikan lebih dulu)")
+        self.ctx.cancel_install()
+
+    def _retry(self):
+        target = self.ctx.launch_target
+        if target is not None:
+            self.reset()
+            self.ctx.launch(target)
+
+    def _open_log(self):
+        self.hide()
+        self._on_open_log()
+
+
 class LoginDialog(QDialog):
     def __init__(self, ctx, parent=None):
         super().__init__(parent)
@@ -3404,10 +3613,12 @@ class MainWindow(QMainWindow):
         self._apply_accent(self.stack.currentIndex())
 
         # ---- sinyal
+        self._install_dialog = None
         ctx.account_changed.connect(self._account_changed)
         ctx.selected_changed.connect(self._gate_mods)
         ctx.instances_changed.connect(self._gate_mods)
-        ctx.error_occurred.connect(lambda m: QMessageBox.critical(self, "Terjadi kesalahan", m))
+        ctx.busy_changed.connect(self._on_busy_changed)
+        ctx.error_occurred.connect(self._on_error_occurred)
         ctx.login_requested.connect(self._login_needed)
         ctx.game_started.connect(self._game_started)
         ctx.game_finished.connect(lambda _: self.show() if not self.isVisible() else None)
@@ -3639,6 +3850,23 @@ class MainWindow(QMainWindow):
                 == QMessageBox.StandardButton.Yes:
             self.ctx.accounts.remove(acc["id"])
             self.ctx.account_changed.emit()
+
+    def _on_busy_changed(self, busy):
+        if busy:
+            if self._install_dialog is None:
+                self._install_dialog = InstallProgressDialog(
+                    self.ctx, lambda: self.stack.setCurrentIndex(7), self)
+            self._install_dialog.reset()
+            self._install_dialog.show()
+        elif self._install_dialog is not None:
+            self._install_dialog.on_worker_finished()
+
+    def _on_error_occurred(self, msg):
+        # Saat dialog instalasi terbuka, error ditampilkan di sana (dengan
+        # Coba Lagi/Lihat Log); popup generik hanya untuk error lain.
+        if self._install_dialog is not None and self._install_dialog.isVisible():
+            return
+        QMessageBox.critical(self, "Terjadi kesalahan", msg)
 
     def _login_needed(self):
         QMessageBox.information(self, "Belum masuk", "Masuk ke akun dulu (Microsoft, Ely.by, atau Offline).")
