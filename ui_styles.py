@@ -49,6 +49,12 @@ def icon(name: str) -> QIcon:
     return QIcon(config.resource_path(os.path.join("assets", "icons", f"{name}.svg")))
 
 
+@lru_cache(maxsize=None)
+def social_icon(name: str) -> QIcon:
+    """Simple Icons (CC0) brand glyphs for the About page, brand colors baked into the SVG."""
+    return QIcon(config.resource_path(os.path.join("assets", "icons", "social", f"{name}.svg")))
+
+
 def instance_icon_dir() -> str:
     return config.resource_path(os.path.join("assets", "instance_icons"))
 
@@ -183,6 +189,15 @@ QTabWidget::pane {{ border: none; }}
 QTabBar::tab {{ background: transparent; padding: 8px 18px; color: {SUBTLE}; border-bottom: 3px solid transparent; }}
 QTabBar::tab:selected {{ color: {TEXT}; border-bottom: 3px solid {GREEN_LIGHT}; }}
 
+QLabel#aboutSection {{ font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #A0A0A5; }}
+QLabel#aboutSummary {{ color: {GREEN_LIGHT}; font-weight: 700; }}
+QPushButton#socialBtn {{ background: #1B1B1B; border: 1px solid #464646; border-radius: 4px; padding: 8px 12px; font-size: 14px; text-align: left; }}
+QPushButton#socialBtn:hover {{ background: {CARD}; border-color: #686868; }}
+QPushButton#socialBtn:pressed {{ background: #2F3033; }}
+QPushButton#licenseTab {{ background: transparent; border: 1px solid #3B3B3B; border-radius: 4px; padding: 6px 12px; color: {SUBTLE}; }}
+QPushButton#licenseTab:hover {{ background: {CARD}; color: {TEXT}; }}
+QPushButton#licenseTab:checked {{ background: {CARD}; border-color: {GREEN}; color: {TEXT}; font-weight: 700; }}
+QPlainTextEdit#licenseView {{ font-size: 12px; }}
 QPushButton#libraryTab {{ background: transparent; border: 1px solid transparent; padding: 8px 12px; }}
 QPushButton#libraryTab:hover {{ background: #232323; }}
 QPushButton#libraryTab:checked {{ background: #232323; border-color: {GREEN}; }}

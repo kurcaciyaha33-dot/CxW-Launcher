@@ -27,6 +27,10 @@ QT_QPA_PLATFORM=offscreen "$PYTHON" tools/render_app_icon.py
   --add-data "wallp/dungeons2.png:wallp" \
   --add-data "wallp/dungeons.png:wallp" \
   --add-data "wallp/legends.png:wallp" \
+  --add-data "LICENSE:." \
+  --add-data "COPYING.LESSER:." \
+  --add-data "NOTICE.md:." \
+  --add-data "THIRD_PARTY_LICENSES.md:." \
   --name CxWLauncher \
   --osx-bundle-identifier com.cocoxwho.cxwlauncher main.py
 if ! command -v cargo >/dev/null 2>&1; then

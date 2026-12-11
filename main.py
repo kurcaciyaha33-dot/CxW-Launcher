@@ -2,6 +2,7 @@
 import html
 import json
 import os
+import platform
 import re
 import sys
 import subprocess
@@ -595,6 +596,56 @@ class InfoTab(QWidget):
 def open_folder(path):
     Path(path).mkdir(parents=True, exist_ok=True)
     QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+
+# =============================================================== About helpers
+LICENSE_FILES = ["LICENSE", "COPYING.LESSER", "NOTICE.md", "THIRD_PARTY_LICENSES.md"]
+
+
+def app_build_date() -> str:
+    """Build date: executable mtime when frozen (PyInstaller), main.py mtime from source."""
+    stamp_path = Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)
+    try:
+        return datetime.fromtimestamp(stamp_path.stat().st_mtime).strftime("%B %d, %Y").replace(" 0", " ")
+    except OSError:
+        return "-"
+
+
+def os_arch_label() -> str:
+    system = {"win32": "Windows", "darwin": "macOS", "linux": "Linux"}.get(sys.platform, sys.platform)
+    return f"{system} · {platform.machine() or 'unknown'}"
+
+
+def load_license_text(name: str) -> str:
+    """License text from the PyInstaller bundle (sys._MEIPASS) or the repo root when run from source."""
+    for candidate in (config.resource_path(name), str(Path(__file__).parent / name)):
+        try:
+            with open(candidate, encoding="utf-8", errors="replace") as stream:
+                return stream.read()
+        except OSError:
+            continue
+    return f"({name} tidak ditemukan dalam paket ini.)"
+
+
+def monospace_font(size=12) -> QFont:
+    families = {name.lower(): name for name in QFontDatabase.families()}
+    for wanted in ("consolas", "menlo", "dejavu sans mono", "liberation mono", "courier new", "monospace"):
+        if wanted in families:
+            return QFont(families[wanted], size)
+    return QFont("Monospace", size)
+
+
+def about_link_button(icon_name, text, url):
+    """Uniform social/contact row button for the About page (24px brand icon, opens browser/app)."""
+    btn = QPushButton(text)
+    btn.setObjectName("socialBtn")
+    btn.setIcon(ui_styles.social_icon(icon_name))
+    btn.setIconSize(QSize(24, 24))
+    btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    btn.setToolTip(url)
+    btn.setMinimumHeight(42)
+    btn.clicked.connect(lambda _=False, u=url: QDesktopServices.openUrl(QUrl(u)))
+    return btn
 
 
 # =============================================================== dialog
@@ -2122,32 +2173,78 @@ class SettingsPage(QWidget):
         self.pages.addTab(accounts, "Accounts")
 
         about = QWidget(); bv = QVBoxLayout(about); bv.setContentsMargins(18, 18, 18, 18); bv.setSpacing(14)
+
+        def about_card():
+            card = QFrame(); card.setObjectName("card")
+            layout = QVBoxLayout(card); layout.setContentsMargins(20, 16, 20, 16); layout.setSpacing(10)
+            return card, layout
+
+        def section_label(card_layout, text):
+            lbl = QLabel(text); lbl.setObjectName("aboutSection"); card_layout.addWidget(lbl)
+            return lbl
+
+        # Header: app icon, name, version, build date, OS + architecture.
         identity = QFrame(); identity.setObjectName("card")
         identity_row = QHBoxLayout(identity); identity_row.setContentsMargins(20, 18, 20, 18); identity_row.setSpacing(18)
         brand_icon = QLabel(); brand_icon.setPixmap(icon("creeper").pixmap(76, 76))
-        identity_text = QVBoxLayout(); identity_text.setSpacing(5)
+        identity_text = QVBoxLayout(); identity_text.setSpacing(4)
         about_title = QLabel(config.APP_NAME); about_title.setObjectName("h1")
-        version = QLabel(f"{config.APP_NAME}  ·  Version {config.APP_VERSION}"); version.setObjectName("subtle")
-        identity_text.addWidget(about_title); identity_text.addWidget(version); identity_text.addStretch(1)
+        version = QLabel(f"Version {config.APP_VERSION}"); version.setObjectName("subtle")
+        build_info = QLabel(f"Build {app_build_date()}  ·  {os_arch_label()}"); build_info.setObjectName("subtle")
+        identity_text.addWidget(about_title); identity_text.addWidget(version)
+        identity_text.addWidget(build_info); identity_text.addStretch(1)
         identity_row.addWidget(brand_icon); identity_row.addLayout(identity_text, 1)
         bv.addWidget(identity)
 
-        credits = QFrame(); credits.setObjectName("card")
-        credit_form = QFormLayout(credits); credit_form.setContentsMargins(20, 16, 20, 16); credit_form.setSpacing(12)
-        developer = QLabel("CoCo X Who?"); developer.setObjectName("h2")
-        media = QLabel('<a style="color:#83D45F" href="https://www.tiktok.com/@cocoxwho">TikTok</a>  ·  '
-                       '<a style="color:#83D45F" href="https://www.youtube.com/@cocoxwho">YouTube</a>  '
-                       '<span style="color:#A0A0A5">@cocoxwho</span>')
-        media.setOpenExternalLinks(True)
-        email = QLabel('<a style="color:#83D45F" href="mailto:cocoxwho@gmail.com">cocoxwho@gmail.com</a>')
-        email.setOpenExternalLinks(True)
-        credit_form.addRow("Developer", developer)
-        credit_form.addRow("Media", media)
-        credit_form.addRow("Email", email)
-        bv.addWidget(credits)
+        # Developer + social links (Simple Icons glyphs, brand colors).
+        developer_card, dev_layout = about_card()
+        section_label(dev_layout, "DEVELOPER")
+        developer = QLabel("CoCo X Who?"); developer.setObjectName("h2"); dev_layout.addWidget(developer)
+        dev_layout.addWidget(about_link_button("tiktok", "TikTok  ·  @cocoxwho", "https://tiktok.com/@cocoxwho"))
+        dev_layout.addWidget(about_link_button("youtube", "YouTube  ·  @cocoxwho", "https://youtube.com/@cocoxwho"))
+        bv.addWidget(developer_card)
+
+        # Contact links.
+        contact_card, contact_layout = about_card()
+        section_label(contact_layout, "CONTACT")
+        contact_layout.addWidget(about_link_button(
+            "gmail", "Email  ·  cocoxwho@gmail.com", "mailto:cocoxwho@gmail.com"))
+        contact_layout.addWidget(about_link_button(
+            "whatsapp", "WhatsApp  ·  +62 887-7028-554", "https://wa.me/628877028554"))
+        bv.addWidget(contact_card)
+
+        # Licenses: tabbed scrollable viewer (monospace), read from the
+        # PyInstaller bundle when frozen, from the repo root from source.
+        licenses_card, lic_layout = about_card()
+        section_label(lic_layout, "LICENSES")
+        summary = QLabel("GPL-3.0-only • Android component LGPL-3.0"); summary.setObjectName("aboutSummary")
+        lic_layout.addWidget(summary)
+        attribution = QLabel(
+            "Komponen Android berbasis PojavLauncher/Amethyst (LGPL-3.0); pemberitahuan "
+            "copyright asli mereka tetap dipertahankan di COPYING.LESSER dan THIRD_PARTY_LICENSES.md.")
+        attribution.setObjectName("subtle"); attribution.setWordWrap(True); lic_layout.addWidget(attribution)
+        self.license_view = QPlainTextEdit(); self.license_view.setObjectName("licenseView")
+        self.license_view.setReadOnly(True); self.license_view.setFont(monospace_font(12))
+        self.license_view.setMinimumHeight(260); self.license_view.setPlainText(load_license_text("LICENSE"))
+        lic_tabs = QHBoxLayout(); lic_tabs.setSpacing(8)
+        self._license_group = QButtonGroup(self); self._license_group.setExclusive(True)
+        for filename in LICENSE_FILES:
+            tab = QPushButton(filename); tab.setObjectName("licenseTab"); tab.setCheckable(True)
+            tab.setCursor(Qt.CursorShape.PointingHandCursor)
+            tab.clicked.connect(lambda _=False, n=filename: self.license_view.setPlainText(load_license_text(n)))
+            self._license_group.addButton(tab); lic_tabs.addWidget(tab)
+        lic_tabs.addStretch(1)
+        self._license_group.buttons()[0].setChecked(True)
+        lic_layout.addLayout(lic_tabs); lic_layout.addWidget(self.license_view)
+        bv.addWidget(licenses_card)
+
+        disclaimer = QLabel(
+            "CxW Launcher adalah proyek komunitas independen dan bukan produk resmi "
+            "Minecraft/Mojang/Microsoft.")
+        disclaimer.setObjectName("subtle"); disclaimer.setWordWrap(True); bv.addWidget(disclaimer)
         data = QLabel(f"Launcher data folder: {config.BASE_DIR}"); data.setObjectName("subtle")
         bv.addWidget(data); bv.addStretch(1)
-        self.pages.addTab(about, "About")
+        self.pages.addTab(scroll_wrap(about), "About")
         ctx.account_changed.connect(self._refresh_accounts)
         self._refresh_accounts()
         save = QPushButton("Simpan pengaturan"); save.setObjectName("primary"); save.clicked.connect(self._save)
