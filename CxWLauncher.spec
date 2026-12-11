@@ -5,7 +5,7 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=[('assets', 'assets'), ('wallp/java.png', 'wallp'), ('wallp/rust.png', 'wallp'), ('wallp/bedrock.png', 'wallp'), ('wallp/dungeons2.png', 'wallp'), ('wallp/dungeons.png', 'wallp'), ('wallp/legends.png', 'wallp')],
+    datas=[('assets', 'assets'), ('wallp/java.png', 'wallp'), ('wallp/rust.png', 'wallp'), ('wallp/bedrock.png', 'wallp'), ('wallp/dungeons2.png', 'wallp'), ('wallp/dungeons.png', 'wallp'), ('wallp/legends.png', 'wallp'), ('LICENSE', '.'), ('COPYING.LESSER', '.'), ('NOTICE.md', '.'), ('THIRD_PARTY_LICENSES.md', '.'),],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
