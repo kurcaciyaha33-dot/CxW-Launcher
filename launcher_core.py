@@ -450,6 +450,10 @@ def resolve_java(required: int, auto_download: bool = True, progress=None, cance
 
 
 # ------------------------------------------------------------ Minecraft: Rust Edition (Horizon)
+# Windows AppUserModelID of the launcher itself (set at startup in main.py);
+# the Rust game window gets the same ID so Windows groups it under the
+# CxW Launcher taskbar button instead of a separate "horizon-client" button.
+WINDOWS_LAUNCHER_AUMID = "CoCoXWho.CxWLauncher"
 HORIZON_REPO = "horizon-rust/horizon"
 HORIZON_DIR = config.BASE_DIR / "minecraft-rust-edition"
 HORIZON_GAME_VERSION = "26.3"
@@ -723,11 +727,77 @@ def rust_launch_command(executable: Path, args: list):
     return [str(executable), *args], cwd
 
 
+def _current_process_aumid():
+    """This (launcher) process's explicit Windows AppUserModelID, or None."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        shell32 = ctypes.windll.shell32
+        shell32.GetCurrentProcessExplicitAppUserModelID.argtypes = [ctypes.POINTER(wintypes.LPWSTR)]
+        shell32.GetCurrentProcessExplicitAppUserModelID.restype = ctypes.c_long
+        ptr = wintypes.LPWSTR()
+        if shell32.GetCurrentProcessExplicitAppUserModelID(ctypes.byref(ptr)) != 0 or not ptr:
+            return None
+        value = ptr.value
+        try:
+            ctypes.windll.ole32.CoTaskMemFree(ptr)
+        except Exception:
+            pass
+        return value
+    except Exception:
+        return None
+
+
+def _set_window_app_user_model_id(hwnd, aumid: str) -> None:
+    """Set PKEY_AppUserModel_ID on another process's window via its property
+    store, so the Windows taskbar groups it with windows sharing that ID
+    (here: the CxW Launcher button, not a separate horizon-client button)."""
+    try:
+        import ctypes
+        import uuid
+        from ctypes import wintypes
+
+        class _PROPERTYKEY(ctypes.Structure):
+            _fields_ = [("fmtid", ctypes.c_ubyte * 16), ("pid", wintypes.DWORD)]
+
+        class _PROPVARIANT(ctypes.Structure):
+            _fields_ = [("vt", wintypes.USHORT), ("wReserved1", wintypes.USHORT),
+                        ("wReserved2", wintypes.USHORT), ("wReserved3", wintypes.USHORT),
+                        ("pszVal", wintypes.LPWSTR)]
+
+        iid = ctypes.create_string_buffer(
+            uuid.UUID("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99").bytes_le, 16)  # IID_IPropertyStore
+        store_ptr = ctypes.c_void_p()
+        if ctypes.windll.shell32.SHGetPropertyStoreForWindow(
+                hwnd, iid, ctypes.byref(store_ptr)) != 0 or not store_ptr:
+            return
+        vtable = ctypes.cast(store_ptr, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
+        set_value = ctypes.cast(vtable[6], ctypes.CFUNCTYPE(
+            ctypes.c_long, ctypes.c_void_p, ctypes.POINTER(_PROPERTYKEY), ctypes.POINTER(_PROPVARIANT)))
+        commit = ctypes.cast(vtable[7], ctypes.CFUNCTYPE(ctypes.c_long, ctypes.c_void_p))
+        release = ctypes.cast(vtable[2], ctypes.CFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p))
+        key = _PROPERTYKEY()
+        ctypes.memmove(ctypes.addressof(key),
+                       uuid.UUID("9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3").bytes_le, 16)  # PKEY_AppUserModel_ID fmtid
+        key.pid = 5
+        text = ctypes.create_unicode_buffer(aumid)
+        variant = _PROPVARIANT()
+        variant.vt = 31  # VT_LPWSTR
+        variant.pszVal = ctypes.cast(text, wintypes.LPWSTR)
+        set_value(store_ptr, ctypes.byref(key), ctypes.byref(variant))
+        commit(store_ptr)
+        release(store_ptr)
+    except Exception:
+        pass
+
+
 def brand_rust_window(pid: int) -> bool:
     """Brand the running Rust Edition window per OS. Returns True once branded.
 
-    Windows: retitle the window to 'CxW Rust System' and send WM_SETICON with
-    the branded CxW icon (launcher background #121212) for the taskbar.
+    Windows: retitle the window to 'CxW Rust System', send WM_SETICON with
+    the branded CxW icon (launcher background #121212), and set the window's
+    AppUserModelID to the launcher's own ID so the taskbar groups the game
+    under the CxW Launcher button.
     Linux: best-effort title via xdotool (the dock name/icon come from the
     .desktop entry + StartupWMClass). macOS: branding comes from the
     CxW Rust System.app bundle the game was launched through."""
@@ -768,6 +838,7 @@ def brand_rust_window(pid: int) -> bool:
             icon = user32.LoadImageW(None, icon_path, 1, size, size, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
             if icon:
                 user32.SendMessageW(hwnd, 0x0080, icon_small, icon)  # WM_SETICON
+    _set_window_app_user_model_id(hwnd, _current_process_aumid() or WINDOWS_LAUNCHER_AUMID)
     return True
 
 

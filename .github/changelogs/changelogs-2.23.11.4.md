@@ -16,6 +16,7 @@ https://cxwlauncher.vercel.app
 *Fix :*
 ```[~] CI downloads-site: job upload & deploy dipisah permanen (tidak lagi gagal "No artifacts named cxw-pages-...")```
 ```[~] Branding Linux/macOS + watermark kini terpasang juga saat upgrade dari versi sebelumnya```
+```[~] Jendela game Rust Edition kini mengelompok di tombol CxW Launcher pada taskbar Windows, bukan tombol horizon-client terpisah```
 
 *Delete :*
 ```[-] Tombol pemilih build "Pilih build lain..." di tab Rust Edition```

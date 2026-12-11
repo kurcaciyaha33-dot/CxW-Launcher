@@ -4031,7 +4031,7 @@ def main():
     if sys.platform == "win32":
         try:
             import ctypes
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("CoCoXWho.CxWLauncher")
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(launcher_core.WINDOWS_LAUNCHER_AUMID)
         except (AttributeError, OSError):
             pass
     app.setFont(QFont("Inter", 10))
