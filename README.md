@@ -2,6 +2,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/kurcaciyaha33-dot/CxW-Launcher?label=latest%20release)](https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![License: LGPL3.0](https://img.shields.io/badge/license-LGPL-green)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20Android-blue)](#downloads-and-updates)
 [![Downloads](https://img.shields.io/github/downloads/kurcaciyaha33-dot/CxW-Launcher/total)](https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases)
 
