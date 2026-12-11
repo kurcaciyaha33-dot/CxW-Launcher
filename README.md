@@ -81,3 +81,17 @@ GitHub Actions builds Windows x64/ARM64, macOS x86_64/arm64, Linux amd64/arm64, 
 MIT — see [LICENSE](LICENSE). The Android app under `android/amethyst` is a git submodule of [CxW-Amethyst-Android](https://github.com/kurcaciyaha33-dot/CxW-Amethyst-Android) (based on PojavLauncher) and keeps that repository's own license.
 
 CxW Launcher is an independent community project and is not an official Minecraft product. Minecraft is a trademark of Mojang Synergies AB.
+
+## License
+
+CxW Launcher is licensed under the **GNU General Public License v3.0**
+(GPL-3.0-only). See [`LICENSE`](LICENSE).
+
+The Android app (`android/amethyst`) is based on Amethyst-Android /
+PojavLauncher and stays under the **LGPL-3.0**, see
+[`COPYING.LESSER`](COPYING.LESSER).
+
+Third-party components: [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
+
+CxW Launcher is not an official Minecraft product and is not associated
+with Mojang Studios or Microsoft.
