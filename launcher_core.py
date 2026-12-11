@@ -498,8 +498,10 @@ def horizon_executable() -> Path:
     branded = _find_horizon_binary(branded_name)
     if branded is not None:
         # A branded copy may predate the per-OS branding (Linux .desktop
-        # entry / macOS .app bundle); make sure those are installed too.
+        # entry / macOS .app bundle) and the watermark patch; make sure
+        # both are applied too.
         try:
+            _patch_rust_watermark_once(branded)
             _install_platform_rust_branding(branded)
         except OSError:
             pass
@@ -540,10 +542,63 @@ def _make_rust_system_copy(client: Path) -> Path:
         except OSError:
             pass
     try:
+        _patch_rust_watermark_once(branded)
         _install_platform_rust_branding(branded)
     except OSError:
         pass
     return branded
+
+
+RUST_WATERMARK_ANCHOR = b"Horizon \xc0\x07 (Rust)"
+
+
+def patch_rust_watermark(client: Path) -> None:
+    """Rebrand the in-game watermark of our branded copy to CxW.
+
+    The title-screen overlay text ("Horizon 26.3 (Rust)", bottom-left) is
+    built from two static string chunks stored in .rdata: b'Horizon ' and
+    b' (Rust)' (separated by two table bytes), with the game version
+    inserted between them. We apply a same-length replacement in our own
+    CxW-Rust-System copy only: b'Horizon ' -> b'CxW Rust' and
+    b' (Rust)' -> spaces, so the overlay reads "CxW Rust26.3". The anchor
+    must occur exactly once; otherwise (other builds/layouts) this is a
+    no-op and the watermark is left untouched. Verified live."""
+    try:
+        data = client.read_bytes()
+    except OSError:
+        return
+    idx = data.find(RUST_WATERMARK_ANCHOR)
+    if idx < 0 or data.find(RUST_WATERMARK_ANCHOR, idx + 1) >= 0:
+        return
+    patched = bytearray(data)
+    patched[idx:idx + 8] = b"CxW Rust"
+    patched[idx + 10:idx + 17] = b"       "
+    try:
+        client.write_bytes(bytes(patched))
+    except OSError:
+        pass
+
+
+def _patch_rust_watermark_once(branded: Path) -> None:
+    """Apply patch_rust_watermark once per branded-copy version (marker file
+    keyed by size+mtime, so status refreshes don't rescan the ~70MB binary)."""
+    try:
+        stat = branded.stat()
+    except OSError:
+        return
+    marker = HORIZON_DIR / "cxw-watermark-patch.json"
+    try:
+        info = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        info = {}
+    if info.get("size") == stat.st_size and info.get("mtime") == stat.st_mtime:
+        return
+    patch_rust_watermark(branded)
+    try:
+        stat = branded.stat()
+        config.save_json(marker, {"size": stat.st_size, "mtime": stat.st_mtime})
+    except OSError:
+        pass
 
 
 def _write_linux_desktop_entry(applications_dir: Path, executable: Path, icon_path: Path) -> Path:
