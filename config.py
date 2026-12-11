@@ -77,6 +77,7 @@ DEFAULT_SETTINGS = {
     "default_ram_mb": 4096,
     "keep_launcher_open": True,
     "auto_download_java": True,
+    "java_setup_done": False,
     "last_instance": "",
     "rust_edition_executable": "",
 }

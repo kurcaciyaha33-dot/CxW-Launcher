@@ -1547,6 +1547,163 @@ class SyncWorker(QThread):
         self.cancel_event.set()
 
 
+def java_major_availability() -> dict:
+    """{major: 'managed'|'system'} untuk runtime yang benar-benar bisa dijalankan."""
+    available = {major: "managed" for major in launcher_core.installed_runtimes()}
+    for candidate in launcher_core._system_java_candidates():
+        try:
+            major = launcher_core.java_executable_major(candidate)
+        except Exception:  # noqa: BLE001 - kandidat rusak/asing dilewati
+            continue
+        available.setdefault(major, "system")
+    return available
+
+
+def needs_java_setup(ctx) -> bool:
+    """Tampilkan setup Java saat pertama dibuka bila belum ada runtime 8/17/21 sama sekali."""
+    if ctx.settings.get("java_setup_done"):
+        return False
+    available = java_major_availability()
+    return not any(available.get(m) for m in (8, 17, 21))
+
+
+class JavaSetupWorker(QThread):
+    progress = pyqtSignal(int, int, str)
+    done = pyqtSignal(list)
+    failed = pyqtSignal(str)
+
+    def __init__(self, majors, parent=None):
+        super().__init__(parent)
+        self.majors = list(majors)
+        self.cancel_event = threading.Event()
+
+    def run(self):
+        finished = []
+        for idx, major in enumerate(self.majors):
+            def prog(done, total, text, idx=idx, major=major):
+                self.progress.emit(done, total, f"Java {major} ({idx + 1}/{len(self.majors)}): {text}")
+            try:
+                launcher_core.resolve_java(major, True, prog, self.cancel_event)
+            except launcher_core.JavaDownloadCancelled:
+                self.failed.emit("DIBATALKAN")
+                return
+            except Exception as e:  # noqa: BLE001
+                self.failed.emit(str(e) or e.__class__.__name__)
+                return
+            finished.append(major)
+        self.done.emit(finished)
+
+    def request_cancel(self):
+        self.cancel_event.set()
+
+
+class JavaSetupDialog(QDialog):
+    """Layar penyiapan Java saat pertama dibuka: unduh runtime yang belum ada."""
+
+    ROWS = [(8, "Minecraft ≤ 1.16.5"), (17, "Minecraft 1.18 – 1.20.4"), (21, "Minecraft 1.20.5+")]
+
+    def __init__(self, ctx, parent=None):
+        super().__init__(parent)
+        self.ctx = ctx
+        self._worker = None
+        self.setWindowTitle("Penyiapan Java — CxW Launcher")
+        self.setMinimumWidth(520)
+        v = QVBoxLayout(self); v.setContentsMargins(24, 20, 24, 20); v.setSpacing(12)
+        title = QLabel("CxW Launcher membutuhkan Java"); title.setObjectName("h2"); v.addWidget(title)
+        intro = QLabel("Setiap versi Minecraft membutuhkan versi Java yang berbeda. "
+                       "CxW Launcher dapat mengunduh Eclipse Temurin resmi ke folder data launcher "
+                       "(dengan resume + verifikasi checksum). Runtime lain — termasuk Java 16 untuk "
+                       "Minecraft 1.17 — diunduh otomatis saat instance dijalankan.")
+        intro.setWordWrap(True); intro.setObjectName("subtle"); v.addWidget(intro)
+        available = java_major_availability()
+        self.checks = {}
+        for major, label in self.ROWS:
+            where = available.get(major)
+            status = {"managed": "Terpasang", "system": "Java sistem ditemukan"}.get(where, "Belum ada")
+            row = QHBoxLayout()
+            check = QCheckBox(f"Java {major} — {label}")
+            check.setChecked(where is None)
+            check.setEnabled(where is None)
+            self.checks[major] = check
+            row.addWidget(check); row.addWidget(QLabel(f"({status})")); row.addStretch(1)
+            v.addLayout(row)
+        self.status = QLabel(""); self.status.setWordWrap(True); self.status.setObjectName("subtle")
+        self.bar = QProgressBar(); self.bar.hide()
+        v.addWidget(self.status); v.addWidget(self.bar)
+        row = QHBoxLayout()
+        self.download_btn = QPushButton("Unduh & pasang"); self.download_btn.setObjectName("primary")
+        self.download_btn.clicked.connect(self._start)
+        self.retry_btn = QPushButton("Coba Lagi"); self.retry_btn.setObjectName("primary"); self.retry_btn.hide()
+        self.retry_btn.clicked.connect(self._start)
+        self.cancel_btn = QPushButton("Batalkan unduhan"); self.cancel_btn.hide()
+        self.cancel_btn.clicked.connect(lambda: self._worker and self._worker.request_cancel())
+        self.skip_btn = QPushButton("Lewati, pakai Java sendiri")
+        self.skip_btn.clicked.connect(self._skip)
+        row.addWidget(self.download_btn); row.addWidget(self.retry_btn); row.addWidget(self.cancel_btn)
+        row.addStretch(1); row.addWidget(self.skip_btn)
+        v.addLayout(row)
+
+    def _mark_done(self, disable_auto_download=False):
+        self.ctx.settings.set("java_setup_done", True)
+        if disable_auto_download:
+            self.ctx.settings.set("auto_download_java", False)
+        self.ctx.settings.save()
+
+    def _skip(self):
+        self._mark_done(disable_auto_download=True)
+        self.ctx.log.emit("[java] pengguna melewati setup Java (pakai Java sendiri).")
+        self.accept()
+
+    def _start(self):
+        majors = [m for m, check in self.checks.items() if check.isChecked() and check.isEnabled()]
+        if not majors:
+            self._mark_done()
+            self.accept()
+            return
+        self.download_btn.setEnabled(False); self.retry_btn.hide(); self.skip_btn.setEnabled(False)
+        self.cancel_btn.show(); self.bar.show(); self.bar.setRange(0, 0)
+        self.status.setText("Mengunduh runtime yang dipilih…")
+        self._worker = JavaSetupWorker(majors, self)
+        self._worker.progress.connect(self._progress)
+        self._worker.done.connect(self._finished)
+        self._worker.failed.connect(self._failed)
+        self._worker.start()
+
+    def _progress(self, done, total, text):
+        if total > 0:
+            self.bar.setRange(0, total); self.bar.setValue(done)
+        else:
+            self.bar.setRange(0, 0)
+        if text:
+            self.status.setText(text)
+
+    def _finished(self, majors):
+        self._mark_done()
+        self.ctx.log.emit(f"[java] setup selesai, runtime siap: {majors}")
+        self.status.setText("Selesai. Runtime Java siap dipakai.")
+        QMessageBox.information(self, "Penyiapan Java selesai", f"Java {', '.join(map(str, majors))} siap dipakai.")
+        self.accept()
+
+    def _failed(self, message):
+        self.cancel_btn.hide(); self.bar.hide()
+        self.skip_btn.setEnabled(True); self.download_btn.setEnabled(True)
+        if message == "DIBATALKAN":
+            self._mark_done()
+            self.status.setText("Unduhan dibatalkan. Runtime yang terunduh sebagian akan dilanjutkan (resume) saat dibutuhkan.")
+            self.ctx.log.emit("[java] setup Java dibatalkan pengguna; tidak ditampilkan lagi.")
+        else:
+            self.retry_btn.show()
+            self.status.setText(f"Unduhan gagal: {message}. Periksa koneksi, lalu coba lagi — atau lewati dan pakai Java sendiri.")
+            self.ctx.log.emit(f"[java] setup gagal: {message}")
+
+    def closeEvent(self, event):
+        if self._worker is not None and self._worker.isRunning():
+            self._worker.request_cancel()
+            event.ignore()
+            return
+        super().closeEvent(event)
+
+
 class ModItem(QWidget):
     def __init__(self, hit, on_install, installed=False, project_type="mod"):
         super().__init__()
@@ -3498,7 +3655,13 @@ def main():
             win = state["win"]
             win.show()
             splash.close()
-            if not state["ctx"].accounts.accounts:
+            ctx = state["ctx"]
+            if needs_java_setup(ctx):
+                def after_java_setup():
+                    if not ctx.accounts.accounts:
+                        win.add_account()
+                QTimer.singleShot(250, lambda: (JavaSetupDialog(ctx, win).exec(), after_java_setup()))
+            elif not ctx.accounts.accounts:
                 QTimer.singleShot(300, win.add_account)
             return
         pct, text, fn = steps[i]

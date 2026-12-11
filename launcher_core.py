@@ -1,4 +1,5 @@
 """Inti launcher: instalasi versi/loader, runtime Java, perintah peluncuran, konten Mojang."""
+import hashlib
 import json
 import os
 import platform
@@ -142,7 +143,96 @@ def adoptium_url(major: int, arch: str = "", kind: str = "jre") -> str:
             f"/{kind}/hotspot/normal/eclipse")
 
 
-def download_java(major: int, progress=None) -> str:
+class JavaDownloadCancelled(RuntimeError):
+    """Pengguna membatalkan unduhan Java; file .part dipertahankan untuk resume."""
+
+
+def _adoptium_asset(major: int, arch: str, kind: str):
+    """(url, sha256) dari Adoptium assets API untuk satu kandidat, fallback (binary/latest, None)."""
+    os_name = {"Windows": "windows", "Darwin": "mac", "Linux": "linux"}.get(platform.system(), "linux")
+    api = (f"https://api.adoptium.net/v3/assets/feature_releases/{major}/ga"
+           f"?os={os_name}&arch={arch}&image_type={kind}&heap_size=normal&project=jdk")
+    try:
+        releases = requests.get(api, headers=HEADERS, timeout=30).json()
+    except (requests.RequestException, ValueError):
+        return adoptium_url(major, arch, kind), None
+    for release in releases if isinstance(releases, list) else []:
+        binary = release.get("binary") or {}
+        if (binary.get("os"), binary.get("architecture"), binary.get("image_type")) == (os_name, arch, kind):
+            link, checksum = binary.get("link"), binary.get("checksum")
+            if link:
+                return link, (checksum.lower() if checksum else None)
+    return adoptium_url(major, arch, kind), None
+
+
+def _sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _fetch_runtime_archive(major: int, arch: str, kind: str, progress=None, cancel=None) -> Path:
+    """Unduh arsip Temurin dengan resume (HTTP Range) + verifikasi SHA-256 bila tersedia.
+
+    Hasilnya file .part persisten di runtimes/.download/ yang dipertahankan
+    bila gagal/dibatalkan supaya percobaan berikut melanjutkan unduhan.
+    """
+    url, checksum = _adoptium_asset(major, arch, kind)
+    part_dir = config.RUNTIME_DIR / ".download"
+    part_dir.mkdir(parents=True, exist_ok=True)
+    part = part_dir / f"java-{major}-{arch}-{kind}.bin.part"
+    label = f"Mengunduh Java {major}" + (" (JDK)" if kind == "jdk" else "")
+    last_error = None
+    for _attempt in range(3):
+        if cancel is not None and cancel.is_set():
+            raise JavaDownloadCancelled("Unduhan Java dibatalkan.")
+        resume_from = part.stat().st_size if part.exists() else 0
+        headers = dict(HEADERS)
+        if resume_from:
+            headers["Range"] = f"bytes={resume_from}-"
+        try:
+            with requests.get(url, stream=True, headers=headers, timeout=60) as r:
+                if resume_from and r.status_code == 206:
+                    mode, done = "ab", resume_from
+                    length = int(r.headers.get("Content-Length", 0) or 0)
+                    total = resume_from + length if length else 0
+                elif r.status_code == 200:
+                    mode, done = "wb", 0
+                    total = int(r.headers.get("Content-Length", 0) or 0)
+                elif resume_from and r.status_code == 416:
+                    total = resume_from
+                    mode, done = None, resume_from   # server: sudah lengkap
+                else:
+                    r.raise_for_status()
+                    mode, done, total = "wb", 0, 0
+                if mode:
+                    with open(part, mode) as f:
+                        for chunk in r.iter_content(1 << 16):
+                            if cancel is not None and cancel.is_set():
+                                raise JavaDownloadCancelled("Unduhan Java dibatalkan.")
+                            f.write(chunk)
+                            done += len(chunk)
+                            if progress:
+                                progress(done, total, label)
+        except JavaDownloadCancelled:
+            raise
+        except requests.RequestException as exc:
+            last_error = exc       # putus di tengah: .part tetap ada, coba resume
+            continue
+        if checksum:
+            actual = _sha256_of(part) if part.exists() else ""
+            if actual.lower() != checksum.lower():
+                part.unlink(missing_ok=True)
+                last_error = RuntimeError(
+                    f"Checksum Java {major} tidak cocok (diharapkan {checksum[:12]}…, diterima {actual[:12]}…); diunduh ulang.")
+                continue
+        return part
+    raise last_error or RuntimeError(f"Gagal mengunduh Java {major}.")
+
+
+def download_java(major: int, progress=None, cancel=None) -> str:
     """Unduh + ekstrak Eclipse Temurin ke runtimes/java-{major}. progress(done, total, text).
 
     Candidate chain per major: native-arch JRE, native-arch JDK, x64 JRE,
@@ -150,41 +240,40 @@ def download_java(major: int, progress=None) -> str:
     majors (Java 16 is JDK-only, so its JRE URL returns 404 and Minecraft
     1.17 could never auto-install). A JDK archive works for launching the
     game exactly like a JRE. The x64 leg covers ARM64 hosts with no native
-    build for a major (the x64 build runs under emulation/Rosetta)."""
+    build for a major (the x64 build runs under emulation/Rosetta).
+    Downloads resume via HTTP Range and are SHA-256-verified when Adoptium
+    publishes a checksum; cancel (threading.Event) aborts between chunks."""
     machine = platform.machine().lower().replace(" ", "")
     arches = ["aarch64", "x64"] if machine in ("arm64", "aarch64") else ["x64"]
     candidates = [(arch, kind) for arch in arches for kind in ("jre", "jdk")]
     last_error = None
     for arch, kind in candidates:
         try:
-            return _download_java_arch(major, arch, kind, progress)
+            return _download_java_arch(major, arch, kind, progress, cancel)
+        except JavaDownloadCancelled:
+            raise
         except requests.HTTPError as exc:
             last_error = exc
             status = exc.response.status_code if exc.response is not None else None
             if status == 404 and (arch, kind) != candidates[-1]:
                 continue
             raise
+        except RuntimeError as exc:    # mis. checksum mismatch pada kandidat ini
+            last_error = exc
+            if (arch, kind) != candidates[-1]:
+                continue
+            raise
     raise last_error  # pragma: no cover - candidates is never empty
 
 
-def _download_java_arch(major: int, arch: str, kind: str = "jre", progress=None) -> str:
+def _download_java_arch(major: int, arch: str, kind: str = "jre", progress=None, cancel=None) -> str:
     dest = config.RUNTIME_DIR / f"java-{major}"
     tmp = config.RUNTIME_DIR / f".tmp-{major}"
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
-    archive = tmp / "runtime.bin"
+    archive = _fetch_runtime_archive(major, arch, kind, progress, cancel)
+    success = False
     try:
-        with requests.get(adoptium_url(major, arch, kind), stream=True, headers=HEADERS, timeout=60) as r:
-            r.raise_for_status()
-            total = int(r.headers.get("Content-Length", 0))
-            done = 0
-            with open(archive, "wb") as f:
-                for chunk in r.iter_content(1 << 16):
-                    f.write(chunk)
-                    done += len(chunk)
-                    if progress:
-                        label = f"Mengunduh Java {major}" + (" (JDK)" if kind == "jdk" else "")
-                        progress(done, total, label)
         if progress:
             progress(1, 1, f"Mengekstrak Java {major}")
         out = tmp / "extract"
@@ -204,8 +293,14 @@ def _download_java_arch(major: int, arch: str, kind: str = "jre", progress=None)
         root = children[0] if len(children) == 1 and children[0].is_dir() else out
         shutil.rmtree(dest, ignore_errors=True)
         shutil.move(str(root), str(dest))
+        success = True
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+        if success:
+            try:
+                archive.unlink(missing_ok=True)
+            except OSError:
+                pass
     exe = find_java_executable(dest)
     if not exe:
         raise RuntimeError(f"Java {major} terunduh tetapi java executable tidak ditemukan.")
@@ -283,7 +378,7 @@ def _system_java_candidates() -> list:
     return unique
 
 
-def resolve_java(required: int, auto_download: bool = True, progress=None) -> str:
+def resolve_java(required: int, auto_download: bool = True, progress=None, cancel=None) -> str:
     """Return a java executable whose major exactly matches `required`.
 
     Order: an already-installed runtime in runtimes/java-{major} (verified
@@ -314,12 +409,14 @@ def resolve_java(required: int, auto_download: bool = True, progress=None) -> st
 
     if auto_download:
         try:
-            executable = download_java(target, progress)
+            executable = download_java(target, progress, cancel)
             actual = java_executable_major(executable)
             if actual != target:
                 shutil.rmtree(config.RUNTIME_DIR / f"java-{target}", ignore_errors=True)
                 raise RuntimeError(f"Java yang diunduh adalah versi {actual}, padahal Minecraft memerlukan Java {target}.")
             return executable
+        except JavaDownloadCancelled:
+            raise
         except Exception as exc:  # noqa: BLE001 - reported below if system Java also misses
             download_error = exc
             if progress:
