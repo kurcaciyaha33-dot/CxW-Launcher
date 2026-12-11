@@ -1,6 +1,7 @@
 """Inti launcher: instalasi versi/loader, runtime Java, perintah peluncuran, konten Mojang."""
 import hashlib
 import json
+from datetime import datetime, timezone
 import os
 import platform
 import re
@@ -444,6 +445,251 @@ def resolve_java(required: int, auto_download: bool = True, progress=None, cance
         reasons.append(f"Java sistem yang ditemukan adalah Java {system_actual}.")
     reasons.append("Aktifkan Unduh Java Otomatis di Settings, unduh semua runtime di sana, atau pasang Java yang sesuai.")
     raise RuntimeError(" ".join(reasons))
+
+
+# ------------------------------------------------------------ Minecraft: Rust Edition (Horizon)
+HORIZON_REPO = "horizon-rust/horizon"
+HORIZON_DIR = config.BASE_DIR / "minecraft-rust-edition"
+HORIZON_GAME_VERSION = "26.3"
+HORIZON_JAVA_MAJOR = 25
+
+
+def horizon_asset_name() -> str:
+    """Official Horizon game archive name for this OS/arch (direct release asset, not the launcher)."""
+    machine = platform.machine().lower().replace(" ", "")
+    system = platform.system().lower()
+    if system == "windows":
+        # No ARM64 asset is published; the x64 build runs under Windows ARM64 emulation.
+        return "horizon-windows-x64.zip"
+    if system == "darwin" and machine in ("arm64", "aarch64"):
+        return "horizon-macos-arm64.zip"
+    if system == "linux" and machine in ("x86_64", "amd64"):
+        return "horizon-linux-x86_64.tar.gz"
+    return ""
+
+
+def _horizon_client_name() -> str:
+    return "horizon-client.exe" if os.name == "nt" else "horizon-client"
+
+
+def horizon_root() -> Path:
+    return HORIZON_DIR
+
+
+def horizon_executable() -> Path:
+    """Installed Horizon client binary (horizon-client[.exe]) inside the extracted archive root."""
+    best = None
+    if HORIZON_DIR.is_dir():
+        for candidate in sorted(HORIZON_DIR.glob(f"*/{_horizon_client_name()}")):
+            if candidate.is_file():
+                best = candidate
+                break
+    return best
+
+
+def horizon_prepare_executable() -> Path:
+    if HORIZON_DIR.is_dir():
+        name = "horizon-prepare.exe" if os.name == "nt" else "horizon-prepare"
+        for candidate in sorted(HORIZON_DIR.glob(f"*/{name}")):
+            if candidate.is_file():
+                return candidate
+    return None
+
+
+def horizon_resources() -> Path:
+    """Prepared resources dir (<root>/.local/horizon-client/<version>) or None."""
+    if not HORIZON_DIR.is_dir():
+        return None
+    for base in sorted(HORIZON_DIR.glob("*/.local/horizon-client")):
+        if base.is_dir():
+            children = [p for p in sorted(base.iterdir()) if p.is_dir()]
+            if children:
+                return children[0]
+    return None
+
+
+def horizon_info() -> dict:
+    path = HORIZON_DIR / "horizon-info.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def horizon_status() -> dict:
+    exe = horizon_executable()
+    return {"installed": exe is not None, "prepared": horizon_resources() is not None,
+            "executable": exe, "version": horizon_info().get("tag", ""),
+            "asset": horizon_asset_name()}
+
+
+def _horizon_latest_release() -> dict:
+    r = requests.get(f"https://api.github.com/repos/{HORIZON_REPO}/releases/latest",
+                     headers=HEADERS, timeout=30)
+    r.raise_for_status()
+    return r.json()
+
+
+def _horizon_sha256_for(asset_name: str, release: dict) -> str:
+    sums = next((a for a in release.get("assets", []) if a.get("name") == "SHA256SUMS"), None)
+    if not sums:
+        return ""
+    try:
+        r = requests.get(sums["browser_download_url"], headers=HEADERS, timeout=30)
+        r.raise_for_status()
+        for line in r.text.splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[-1].strip("*") == asset_name:
+                return parts[0].lower()
+    except requests.RequestException:
+        pass
+    return ""
+
+
+def download_horizon(progress=None, cancel=None) -> dict:
+    """Download + extract the official Horizon game archive (not the Horizon launcher).
+
+    Verifies SHA-256 against the release SHA256SUMS when published.
+    Returns the horizon-info dict (tag/asset/sha256)."""
+    asset_name = horizon_asset_name()
+    if not asset_name:
+        raise RuntimeError(
+            "Build Minecraft: Rust Edition (Horizon) belum tersedia untuk platform ini. "
+            f"Lihat https://github.com/{HORIZON_REPO}/releases")
+    release = _horizon_latest_release()
+    asset = next((a for a in release.get("assets", []) if a.get("name") == asset_name), None)
+    if not asset:
+        raise RuntimeError(f"Aset {asset_name} tidak ditemukan di rilis Horizon {release.get('tag_name', '')}.")
+    HORIZON_DIR.mkdir(parents=True, exist_ok=True)
+    archive = HORIZON_DIR / ".download" / asset_name
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256()
+    total_expected = int(asset.get("size") or 0)
+    with requests.get(asset["browser_download_url"], stream=True, headers=HEADERS, timeout=60) as r:
+        r.raise_for_status()
+        done = 0
+        with open(archive, "wb") as f:
+            for chunk in r.iter_content(1 << 16):
+                if cancel is not None and cancel.is_set():
+                    raise JavaDownloadCancelled("Unduhan Minecraft: Rust Edition dibatalkan.")
+                f.write(chunk)
+                digest.update(chunk)
+                done += len(chunk)
+                if progress:
+                    progress(done, total_expected, f"Mengunduh {asset_name}")
+    actual = digest.hexdigest()
+    expected = _horizon_sha256_for(asset_name, release)
+    if expected and actual.lower() != expected.lower():
+        archive.unlink(missing_ok=True)
+        raise RuntimeError(f"Checksum SHA-256 {asset_name} tidak cocok dengan SHA256SUMS resmi Horizon.")
+    if progress:
+        progress(1, 1, "Mengekstrak Minecraft: Rust Edition (Horizon)…")
+    dest_root = HORIZON_DIR.resolve()
+    if asset_name.endswith(".zip"):
+        with zipfile.ZipFile(archive) as z:
+            for member in z.infolist():
+                target = (dest_root / member.filename).resolve()
+                if dest_root not in target.parents and target != dest_root:
+                    raise RuntimeError(f"Entry arsip Horizon tidak aman: {member.filename}")
+            z.extractall(dest_root)
+    else:
+        with tarfile.open(archive) as t:
+            try:
+                t.extractall(dest_root, filter="data")
+            except TypeError:
+                t.extractall(dest_root)
+    if os.name != "nt":
+        for name in ("horizon-client", "horizon-prepare", "horizon-ctl"):
+            for candidate in HORIZON_DIR.glob(f"*/{name}"):
+                try:
+                    os.chmod(candidate, 0o755)
+                except OSError:
+                    pass
+    info = {"tag": release.get("tag_name", ""), "asset": asset_name,
+            "sha256": actual, "downloadedAt": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    try:
+        config.save_json(HORIZON_DIR / "horizon-info.json", info)
+    except OSError:
+        pass
+    return info
+
+
+def _horizon_server_jar(mc_dir: Path, progress=None, cancel=None) -> Path:
+    """Ensure Minecraft 26.3 (own copy) + its server.jar exist under mc_dir."""
+    import minecraft_launcher_lib as mll
+    version_dir = Path(mc_dir) / "versions" / HORIZON_GAME_VERSION
+    version_json = version_dir / f"{HORIZON_GAME_VERSION}.json"
+    if not version_json.is_file():
+        if progress:
+            progress(0, 0, f"Menyiapkan Minecraft {HORIZON_GAME_VERSION} milikmu (sekali saja)…")
+        cb = {"setStatus": lambda t: progress and progress(0, 0, t),
+              "setMax": lambda m: None,
+              "setProgress": lambda v: None}
+        mll.install.install_minecraft_version(HORIZON_GAME_VERSION, str(mc_dir), callback=cb)
+    data = json.loads(version_json.read_text(encoding="utf-8"))
+    server_url = (((data.get("downloads") or {}).get("server") or {}).get("url") or "")
+    if not server_url:
+        raise RuntimeError("Version JSON Minecraft 26.3 tidak berisi URL server jar.")
+    server_jar = version_dir / "server.jar"
+    if not server_jar.is_file() or server_jar.stat().st_size == 0:
+        if progress:
+            progress(0, 0, "Mengunduh server jar Minecraft 26.3…")
+        with requests.get(server_url, stream=True, headers=HEADERS, timeout=60) as r:
+            r.raise_for_status()
+            with open(server_jar, "wb") as f:
+                for chunk in r.iter_content(1 << 16):
+                    if cancel is not None and cancel.is_set():
+                        raise JavaDownloadCancelled("Penyiapan Minecraft: Rust Edition dibatalkan.")
+                    f.write(chunk)
+    return server_jar
+
+
+def ensure_horizon_prepared(mc_dir: str, progress=None, cancel=None, log=None) -> Path:
+    """Prepare Horizon resources from the user's own Minecraft 26.3 (Java 25 via resolve_java)."""
+    resources = horizon_resources()
+    if resources is not None:
+        return resources
+    prepare_exe = horizon_prepare_executable()
+    if prepare_exe is None:
+        raise RuntimeError("horizon-prepare tidak ditemukan — unduh Minecraft: Rust Edition dulu.")
+    root = prepare_exe.parent
+    if progress:
+        progress(0, 0, f"Menyiapkan Java {HORIZON_JAVA_MAJOR}…")
+    java_exe = resolve_java(HORIZON_JAVA_MAJOR, True, progress, cancel)
+    java_home = str(Path(java_exe).parent.parent)
+    server_jar = _horizon_server_jar(Path(mc_dir), progress, cancel)
+    if progress:
+        progress(0, 0, "Menyiapkan resource Minecraft: Rust Edition dari Minecraft 26.3 milikmu…")
+    env = dict(os.environ)
+    env["JAVA_HOME"] = java_home
+    env["HORIZON_SERVER_JAR"] = str(server_jar)
+    env["HORIZON_MINECRAFT_DIR"] = str(mc_dir)
+    cmd = [str(prepare_exe), "--prepare", "--server-jar", str(server_jar),
+           "--minecraft-dir", str(mc_dir), "--root", str(root)]
+    if log:
+        log(f"[rust-edition] {' '.join(cmd)}")
+    proc = subprocess.Popen(cmd, cwd=str(root), env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    output_lines = []
+    try:
+        for line in proc.stdout:
+            if cancel is not None and cancel.is_set():
+                proc.terminate()
+                raise JavaDownloadCancelled("Penyiapan Minecraft: Rust Edition dibatalkan.")
+            output_lines.append(line.rstrip())
+            if log:
+                log(f"[horizon-prepare] {line.rstrip()}")
+    finally:
+        proc.wait()
+    if proc.returncode != 0:
+        tail = "\n".join(output_lines[-15:])
+        raise RuntimeError(
+            f"horizon-prepare gagal (kode {proc.returncode}). Pastikan Minecraft {HORIZON_GAME_VERSION} "
+            f"milikmu sudah pernah dijalankan sekali dari launcher resmi.\n{tail}")
+    resources = horizon_resources()
+    if resources is None:
+        raise RuntimeError("horizon-prepare selesai tetapi folder resource tidak ditemukan.")
+    return resources
 
 
 # ------------------------------------------------------------ instalasi

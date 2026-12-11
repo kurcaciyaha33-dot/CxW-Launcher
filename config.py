@@ -10,14 +10,15 @@ APP_NAME = "CxW Launcher"
 APP_SUBTITLE = "by CoCo X Who"
 APP_VERSION = "2.23.10.6"
 
-# Minecraft: Java Edition rewritten in Rust — a native build that runs
-# without a JVM or any Java runtime. (The former working title
-# "Minecraft: Rust Edition" is kept only in historical release notes and
-# in internal identifiers such as the rust-edition/ workspace and the
-# cxw-minecraft-rust-edition binary name, so existing saves and settings
-# keep working.)
-JAVA_RUST_REWRITE_NAME = "Minecraft: Java Edition (Rust Rewrite)"
-JAVA_RUST_REWRITE_SHORT = "Java Edition (Rust Rewrite)"
+# Minecraft: Rust Edition is Horizon (github.com/horizon-rust/horizon) —
+# Minecraft 26.3 rewritten in Rust by the Horizon Team. CxW downloads the
+# official game archive from Horizon's GitHub releases (not the Horizon
+# launcher), verifies it against SHA256SUMS, prepares resources from the
+# user's own Minecraft 26.3 copy, and runs horizon-client directly.
+# (Internal identifiers such as rust-edition/ and the
+# rust_edition_executable setting are kept so existing settings keep working.)
+JAVA_RUST_REWRITE_NAME = "Minecraft: Rust Edition"
+JAVA_RUST_REWRITE_SHORT = "Rust Edition"
 LAUNCHER_ID = "CxWLauncher"
 USER_AGENT = f"{LAUNCHER_ID}/{APP_VERSION} (python-minecraft-launcher)"
 

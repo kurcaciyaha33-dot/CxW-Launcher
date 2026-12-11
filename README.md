@@ -56,11 +56,9 @@ The Java Edition Mods page searches Modrinth by Minecraft version and offers Mod
 
 OptiFine opens its graphical installer through `javaw.exe` on Windows, without a Python terminal window.
 
-## Minecraft: Java Edition (Rust Rewrite)
+## Minecraft: Rust Edition (Horizon)
 
-The page labelled **Java Edition (Rust Rewrite)** is Minecraft: Java Edition rewritten in Rust: one native executable that runs **without a JVM, without a Java runtime, and without launching the original Java game** — the same goal as projects such as Horizon and Sunrise, which describe themselves as "Minecraft: Java Edition 26.3, rewritten in Rust". (The former working title "Minecraft: Rust Edition" survives only in historical release notes and in internal identifiers — the `rust-edition/` folder, the `cxw-minecraft-rust-edition` binary, and the `rust_edition_executable` setting — so existing saves and settings keep working.)
-
-CxW no longer starts Horizon or launches a Java game from that page. The `rust-edition/` workspace has a windowed native 3D prototype with a saved-world menu, separate numbered world saves, generated voxel terrain, movement, mining, stackable inventory, simple crafting, block placement, and a versioned local save. The launcher can start a native binary without a JVM on Windows, Linux, and macOS. Release builds bundle it for Windows x64, Linux amd64/ARM64, and macOS Intel/Apple Silicon; Windows ARM64 does not include the Rust binary. This remains a clean-room prototype in progress toward Java Edition 26.3 — not yet a compatible replacement for it, and it does not load Mojang's Java client, worlds, or assets.
+The page labelled **Minecraft: Rust Edition** accesses the actual Horizon game — Minecraft 26.3 rewritten in Rust by the Horizon Team ([github.com/horizon-rust/horizon](https://github.com/horizon-rust/horizon)) — not the Horizon launcher and not a local prototype. On first Play, CxW Launcher downloads the official game archive for your platform from Horizon's GitHub releases (Windows x64, Linux x86_64, macOS Apple Silicon), verifies it against the release `SHA256SUMS`, then prepares resources from your own Minecraft: Java Edition 26.3 copy with `horizon-prepare` (Java 25 is downloaded automatically when missing) and runs `horizon-client` directly — no JVM process for the game itself. Horizon ships no Minecraft files, so you must own Minecraft: Java Edition 26.3 and have played it once. (Internal identifiers — the `rust-edition/` research workspace, the `cxw-minecraft-rust-edition` binary name in older builds, and the manual `rust_edition_executable` override setting — are kept so existing saves and settings keep working; the page no longer launches the bundled research prototype.)
 
 The verified 26.3 client JAR and a Windows LWJGL OpenGL native library were inspected as behavioral and native-boundary references. Evidence IDs, hashes, observations, and limitations are recorded in [`docs/research/minecraft-java-26-3.md`](docs/research/minecraft-java-26-3.md). No Mojang game code or assets were copied into the Rust workspace.
 
@@ -70,12 +68,12 @@ The feature-by-feature implementation and verification status against [`prompt-r
 
 | Platform | Command | Output |
 | --- | --- | --- |
-| Windows x64/ARM64 | `build_windows_installer.bat` | Setup `.exe` and ZIP; Rust rewrite prototype is bundled on x64 only |
-| macOS Intel/Apple Silicon | `bash build_macos.sh` | Setup `.pkg` and ZIP with `.app`; Cargo builds the native Rust rewrite prototype |
-| Linux amd64/ARM64 | `bash build_linux.sh` | `.deb`, ZIP, legacy `.tar.gz`; Cargo builds the native Rust rewrite prototype |
+| Windows x64/ARM64 | `build_windows_installer.bat` | Setup `.exe` and ZIP; Minecraft: Rust Edition (Horizon) downloads at runtime |
+| macOS Intel/Apple Silicon | `bash build_macos.sh` | Setup `.pkg` and ZIP with `.app` |
+| Linux amd64/ARM64 | `bash build_linux.sh` | `.deb`, ZIP, legacy `.tar.gz` |
 | Android | `android/amethyst/gradlew :app_pojavlauncher:packageCxwApks` | Four ABI APKs and one universal APK; the task collects them in `android/dist-apks/` |
 
-GitHub Actions builds Windows x64/ARM64, macOS x86_64/arm64, Linux amd64/arm64, and Android ABI packages. Android release APK signing requires the Actions secret `GPLAY_KEYSTORE_PASSWORD`. For a local installable debug APK using the production package ID, run `android/amethyst/gradlew :app_pojavlauncher:assembleDebug -PcxwExactDebugPackage` from `android/amethyst`. Initialize the submodule with `git submodule update --init --recursive` before building Android locally. Android Settings includes an updater for ABI-tagged GitHub releases. Release notes are stored under `.github/release-notes/`; release builds attach a `SHA256SUMS.txt` file. Add the public Azure Application ID as the Actions secret `CXW_AZURE_CLIENT_ID` to enable Microsoft sign-in in desktop release builds.
+GitHub Actions builds Windows x64/ARM64, macOS x86_64/arm64, Linux amd64/arm64, and Android ABI packages. Android release APK signing uses the `CXW_KEYSTORE_*` / `CXW_KEY_*` Actions secrets (debug-signed fallback with a warning when unset). For a local installable debug APK using the production package ID, run `android/amethyst/gradlew :app_pojavlauncher:assembleDebug -PcxwExactDebugPackage` from `android/amethyst`. Initialize the submodule with `git submodule update --init --recursive` before building Android locally. Android Settings includes an updater for ABI-tagged GitHub releases. Release notes are stored under `.github/release-notes/`; release builds attach a `SHA256SUMS.txt` file. Add the public Azure Application ID as the Actions secret `CXW_AZURE_CLIENT_ID` to enable Microsoft sign-in in desktop release builds.
 
 ## License
 
