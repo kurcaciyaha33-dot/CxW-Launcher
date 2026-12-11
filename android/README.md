@@ -16,7 +16,7 @@ The Gradle task collects these files in `android/dist-apks/`:
 - `CxWLauncher-x86.apk`
 - `CxWLauncher-Universal.apk`
 
-Release builds read `RELEASE_VERSION` from the root CxW version and derive Android's increasing `versionCode` from it. Release signing uses the `CXW_KEYSTORE_*` / `CXW_KEY_*` GitHub secrets (see `.github/workflows/build.yml`); without them the build falls back to debug signing with a warning. The application ID is `com.cocoxwho.cxwlauncher` (same as the desktop `DATA_DIRECTORY_NAME`): upgrading from pre-2.23.10.1 builds needs a one-time reinstall because both the application ID and the signing key changed — export a Sync package from the old installation first. Branding is CxW Launcher throughout; the upstream PojavLauncher/Amethyst copyright headers and LGPL-3.0 license files are preserved.
+Release builds read `RELEASE_VERSION` from the root CxW version and derive Android's increasing `versionCode` from it. Release signing uses the `CXW_KEYSTORE_*` / `CXW_KEY_*` GitHub secrets (see `.github/workflows/build.yml`); without them the build falls back to debug signing with a warning. The application ID is `com.cocoxwho.cxwlauncher` (same as the desktop `DATA_DIRECTORY_NAME`): upgrading from pre-2.23.10.1 builds (old application ID) needs a one-time reinstall because both the application ID and the signing key changed — export a Sync package from the old installation first; 2.23.10.1 and later update in place. Branding is CxW Launcher throughout; the upstream PojavLauncher/Amethyst copyright headers and LGPL-3.0 license files are preserved.
 
 Android Bedrock opens the installed game when available. Long-press its sidebar entry to open Google Play. The Play Store controls updates and does not guarantee a downgrade path.
 

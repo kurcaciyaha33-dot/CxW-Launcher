@@ -1,4 +1,4 @@
-# CxW Launcher 2.23.10.1
+# CxW Launcher 2.23.10.6
 
 [![Latest release](https://img.shields.io/github/v/release/kurcaciyaha33-dot/CxW-Launcher?label=latest%20release)](https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest)
 [![License: LGPL-3.0](https://img.shields.io/badge/license-LGPL-green)](LICENSE)
@@ -16,7 +16,7 @@ Install with `apt`, **not** plain `dpkg -i`: dpkg does not resolve dependencies,
 
 ```sh
 sudo apt update
-sudo apt install ./CxWLaunchersetup-amd64-2.23.10.1.deb   # apt installs the Depends list automatically
+sudo apt install ./CxWLaunchersetup-amd64-2.23.10.6.deb   # apt installs the Depends list automatically
 ```
 
 If a previous `sudo dpkg -i cxw.deb` already left the package unconfigured ("dependency problems prevent configuration of cxw-launcher"), repair it with `sudo apt -f install`. The portable ZIP's `install_linux.sh` checks for the same runtime libraries and offers to install them with apt, and the `cxwlauncher` command prints the exact apt command when those libraries are missing instead of failing silently.

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#121212">
-  <meta name="description" content="Unduh CxW Launcher 2.23.10.1 untuk Windows, macOS, Linux, dan Android. Pilih paket sesuai arsitektur perangkat.">
+  <meta name="description" content="Unduh CxW Launcher 2.23.10.6 untuk Windows, macOS, Linux, dan Android. Pilih paket sesuai arsitektur perangkat.">
   <link rel="icon" type="image/png" href="media/grass-block.png">
   <title>CxW Launcher — Downloads</title>
   <style>
@@ -71,7 +71,7 @@
       <h1>Get the launcher<br>for your device.</h1>
       <p>Minecraft: Java Edition dan Minecraft for Windows dalam satu launcher. Pilih paket yang cocok untuk perangkatmu.</p>
       <div class="actions"><a id="hero-download" class="button" href="https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest">Download CxW Launcher</a><a class="button dark" href="#games">EXPLORE GAMES</a></div>
-      <div class="version" id="release-state" role="status">Versi terbaru 2.23.10.1 · Memeriksa aset download…</div>
+      <div class="version" id="release-state" role="status">Versi terbaru 2.23.10.6 · Memeriksa aset download…</div>
     </div></section>
     <div class="wrap quick" aria-label="Fitur utama"><a href="#downloads"><strong>All platforms</strong><span>Windows · macOS · Linux · Android</span></a><a href="#games"><strong>Your game library</strong><span>Java Edition · Minecraft for Windows</span></a><a href="#features"><strong>Account choices</strong><span>Microsoft · Ely.by · Offline</span></a><a href="#rust"><strong>Java Edition (Rust Rewrite)</strong><span>Minecraft: Java Edition rewritten in Rust — no JVM</span></a></div>
     <div class="wrap">
@@ -115,10 +115,10 @@
       <section id="features"><div class="section-title"><div><div class="kicker">Made for your setup</div><h2>One library, your way</h2></div></div>
         <div class="feature-grid"><div class="feature"><strong>Java Edition</strong>Vanilla, Fabric, Forge, Java runtime, game libraries, assets, mods, and resource packs.</div><div class="feature"><strong>Account options</strong>Sign in with Microsoft, Ely.by authlib-injector, or an offline profile.</div><div class="feature"><strong>Keep instances ready</strong>Installed game versions reuse local libraries, assets, and data on later launches.</div><div class="feature"><strong>Game-specific style</strong>Local game banners, fixed Play controls, and patch notes for each edition.</div><div class="feature"><strong>Android</strong>Four ABI packages and one universal APK for Android 8.1 or newer.</div><div class="feature"><strong>Checksums</strong>Every GitHub release includes SHA-256 checksums for downloaded packages.</div></div>
       </section>
-      <section id="patch-notes"><div class="section-title"><div><div class="kicker">What's new</div><h2>Latest release</h2><p id="release-title">CxW Launcher 2.23.10.1</p></div><a class="button dark" href="https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest">VIEW RELEASE ↗</a></div><div class="release-box" id="release-body">Memuat catatan rilis terbaru…</div></section>
+      <section id="patch-notes"><div class="section-title"><div><div class="kicker">What's new</div><h2>Latest release</h2><p id="release-title">CxW Launcher 2.23.10.6</p></div><a class="button dark" href="https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest">VIEW RELEASE ↗</a></div><div class="release-box" id="release-body">Memuat catatan rilis terbaru…</div></section>
     </div>
   </main>
-  <footer><div class="wrap foot"><div><strong>CxW Launcher</strong><p>Made by CoCo X Who?</p></div><div><p><a href="https://github.com/kurcaciyaha33-dot/CxW-Launcher">GitHub</a> · <a href="https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest">Releases</a> · <a href="mailto:cocoxwho@gmail.com">Contact</a></p><p>CxW Launcher is an independent community launcher and is not an official Minecraft product.</p></div><div id="footer-version">Version 2.23.10.1</div></div></footer>
+  <footer><div class="wrap foot"><div><strong>CxW Launcher</strong><p>Made by CoCo X Who?</p></div><div><p><a href="https://github.com/kurcaciyaha33-dot/CxW-Launcher">GitHub</a> · <a href="https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest">Releases</a> · <a href="mailto:cocoxwho@gmail.com">Contact</a></p><p>CxW Launcher is an independent community launcher and is not an official Minecraft product.</p></div><div id="footer-version">Version 2.23.10.6</div></div></footer>
   <script>
     const api="https://api.github.com/repos/kurcaciyaha33-dot/CxW-Launcher/releases/latest";
     const releaseUrl="https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest";
@@ -136,7 +136,7 @@
       const best=preferred?assets.find(a=>a.name===preferred)||assets.find(a=>a.name.startsWith(preferred)):null;
       const hero=document.getElementById("hero-download");if(best){hero.href=best.browser_download_url;hero.textContent=`DOWNLOAD ${best.name}`;}else if(/Macintosh|Mac OS X/i.test(platform)){hero.href=releaseUrl;hero.textContent="CHOOSE YOUR MAC DOWNLOAD";}
       document.getElementById("release-body").textContent=release.body||"Buka halaman release untuk melihat detail versi ini.";
-    }).catch(()=>{state.textContent="Download tersedia melalui GitHub Releases · versi 2.23.10.1";document.querySelectorAll("a.asset").forEach(link=>{link.href=releaseUrl;link.classList.remove("disabled");link.removeAttribute("aria-disabled");link.title="Lihat aset di halaman GitHub Releases";});document.getElementById("release-body").textContent="Catatan rilis terbaru belum dapat dimuat. Buka GitHub Releases untuk detail dan checksum.";});
+    }).catch(()=>{state.textContent="Download tersedia melalui GitHub Releases · versi 2.23.10.6";document.querySelectorAll("a.asset").forEach(link=>{link.href=releaseUrl;link.classList.remove("disabled");link.removeAttribute("aria-disabled");link.title="Lihat aset di halaman GitHub Releases";});document.getElementById("release-body").textContent="Catatan rilis terbaru belum dapat dimuat. Buka GitHub Releases untuk detail dan checksum.";});
   </script>
 </body>
 </html>
