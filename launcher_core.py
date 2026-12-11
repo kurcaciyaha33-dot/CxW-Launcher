@@ -478,14 +478,73 @@ def horizon_root() -> Path:
 
 
 def horizon_executable() -> Path:
-    """Installed Horizon client binary (horizon-client[.exe]) inside the extracted archive root."""
-    best = None
+    """Installed Rust Edition client binary, preferring our CxW-branded copy."""
     if HORIZON_DIR.is_dir():
+        branded = "CxW-Rust-System.exe" if os.name == "nt" else "CxW-Rust-System"
+        for candidate in sorted(HORIZON_DIR.glob(f"*/{branded}")):
+            if candidate.is_file():
+                return candidate
         for candidate in sorted(HORIZON_DIR.glob(f"*/{_horizon_client_name()}")):
             if candidate.is_file():
-                best = candidate
-                break
-    return best
+                try:
+                    return _make_rust_system_copy(candidate)
+                except OSError:
+                    return candidate
+    return None
+
+
+def _make_rust_system_copy(client: Path) -> Path:
+    """Copy the client to CxW-Rust-System[.exe] so Task Manager/taskbar show our name."""
+    branded_name = "CxW-Rust-System.exe" if os.name == "nt" else "CxW-Rust-System"
+    branded = client.parent / branded_name
+    if client.name == branded_name:
+        return client
+    if not branded.is_file():
+        shutil.copy2(client, branded)
+        if os.name != "nt":
+            try:
+                os.chmod(branded, 0o755)
+            except OSError:
+                pass
+    return branded
+
+
+def brand_rust_window(pid: int) -> bool:
+    """Windows: retitle the Rust Edition window to 'CxW Rust System' with the CxW icon.
+
+    Finds the process's visible top-level window, sets its title, and sends
+    WM_SETICON with the launcher icon so the taskbar button shows CxW branding.
+    Returns True once a window was branded. No-op off Windows."""
+    if os.name != "nt" or not pid:
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def enum_proc(hwnd, _lparam):
+        if not user32.IsWindowVisible(hwnd):
+            return True
+        window_pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(window_pid))
+        if window_pid.value == pid:
+            found.append(hwnd)
+        return True
+
+    user32.EnumWindows(enum_proc, 0)
+    if not found:
+        return False
+    hwnd = found[0]
+    user32.SetWindowTextW(hwnd, "CxW Rust System")
+    icon_path = config.resource_path(os.path.join("assets", "app_icon.ico"))
+    if os.path.isfile(icon_path):
+        for icon_small, size in ((0, 16), (1, 32)):  # ICON_SMALL, ICON_BIG
+            icon = user32.LoadImageW(None, icon_path, 1, size, size, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
+            if icon:
+                user32.SendMessageW(hwnd, 0x0080, icon_small, icon)  # WM_SETICON
+    return True
 
 
 def horizon_prepare_executable() -> Path:
@@ -616,13 +675,13 @@ def download_horizon(progress=None, cancel=None) -> dict:
         asset_name = horizon_asset_name()
         if not asset_name:
             raise RuntimeError(
-                "Build Minecraft: Rust Edition (Horizon) belum tersedia untuk platform ini. "
-                f"Lihat https://github.com/{ELYHORIZON_REPO}/releases")
+                "Build Minecraft: Rust Edition belum tersedia untuk platform ini. "
+                "Lihat halaman rilis di GitHub.")
         release = _horizon_latest_release(HORIZON_REPO)
         source = "horizon"
         asset = next((a for a in release.get("assets", []) if a.get("name") == asset_name), None)
         if not asset:
-            raise RuntimeError(f"Aset {asset_name} tidak ditemukan di rilis Horizon {release.get('tag_name', '')}.")
+            raise RuntimeError("Aset unduhan tidak ditemukan di rilis terbaru.")
     asset_name = asset["name"]
     HORIZON_DIR.mkdir(parents=True, exist_ok=True)
     archive = HORIZON_DIR / ".download" / asset_name
@@ -640,21 +699,21 @@ def download_horizon(progress=None, cancel=None) -> dict:
                 digest.update(chunk)
                 done += len(chunk)
                 if progress:
-                    progress(done, total_expected, f"Mengunduh {asset_name}")
+                    progress(done, total_expected, "Mengunduh Minecraft: Rust Edition…")
     actual = digest.hexdigest()
     expected = _horizon_sha256_for(asset_name, release)
     if expected and actual.lower() != expected.lower():
         archive.unlink(missing_ok=True)
-        raise RuntimeError(f"Checksum SHA-256 {asset_name} tidak cocok dengan SHA256SUMS resmi Horizon.")
+        raise RuntimeError("Checksum SHA-256 arsip unduhan tidak cocok dengan SHA256SUMS resmi.")
     if progress:
-        progress(1, 1, "Mengekstrak Minecraft: Rust Edition (Horizon)…")
+        progress(1, 1, "Mengekstrak Minecraft: Rust Edition…")
     dest_root = HORIZON_DIR.resolve()
     if asset_name.endswith(".zip"):
         with zipfile.ZipFile(archive) as z:
             for member in z.infolist():
                 target = (dest_root / member.filename).resolve()
                 if dest_root not in target.parents and target != dest_root:
-                    raise RuntimeError(f"Entry arsip Horizon tidak aman: {member.filename}")
+                    raise RuntimeError("Entry arsip tidak aman.")
             z.extractall(dest_root)
     else:
         with tarfile.open(archive) as t:
@@ -669,6 +728,9 @@ def download_horizon(progress=None, cancel=None) -> dict:
                     os.chmod(candidate, 0o755)
                 except OSError:
                     pass
+    client = horizon_executable()
+    if client is not None:
+        _make_rust_system_copy(client)
     info = {"tag": release.get("tag_name", ""), "asset": asset_name, "source": source,
             "sha256": actual, "downloadedAt": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     try:
@@ -756,11 +818,11 @@ def _horizon_apply_pinned_manifest(root: Path, progress=None) -> bool:
         return False
     url = f"https://piston-meta.mojang.com/v1/packages/{pinned}/{version}.json"
     if progress:
-        progress(0, 0, "Mengunduh manifest resmi Minecraft 26.3 untuk Horizon…")
+        progress(0, 0, "Mengunduh manifest resmi Minecraft 26.3 untuk Minecraft: Rust Edition…")
     r = requests.get(url, headers=HEADERS, timeout=60)
     r.raise_for_status()
     if hashlib.sha1(r.content).hexdigest().lower() != pinned.lower():
-        raise RuntimeError("Manifest 26.3 terpaku Horizon tidak cocok dengan pin SHA-1-nya.")
+        raise RuntimeError("Manifest 26.3 terpaku tidak cocok dengan pin SHA-1-nya.")
     dest = Path(root) / ".local" / "minecraft" / version / "manifest.json"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(r.content)
@@ -830,34 +892,34 @@ def ensure_horizon_prepared(mc_dir: str, progress=None, cancel=None, log=None) -
     if launcher_exe is not None:
         code, lines = _run_horizon_command(
             [str(launcher_exe), "prepare", "--minecraft", str(mc_dir)],
-            launcher_exe.parent, env, cancel, log, "horizon-prepare")
+            launcher_exe.parent, env, cancel, log, "rust-prepare")
         if code == 0:
             resources = horizon_resources()
             if resources is not None:
                 return resources
         raise RuntimeError(
-            f"Penyiapan Horizon gagal (kode {code}). Pastikan Minecraft {HORIZON_GAME_VERSION} "
+            f"Penyiapan Minecraft: Rust Edition gagal (kode {code}). Pastikan Minecraft {HORIZON_GAME_VERSION} "
             f"milikmu sudah pernah dijalankan sekali dari launcher resmi.\n" + "\n".join(lines[-15:]))
 
     prepare_exe = horizon_prepare_executable()
     if prepare_exe is None:
-        raise RuntimeError("horizon-prepare/launcher tidak ditemukan — unduh Minecraft: Rust Edition dulu.")
+        raise RuntimeError("Komponen penyiapan tidak ditemukan — unduh Minecraft: Rust Edition dulu.")
     root = prepare_exe.parent
     applied = _horizon_apply_pinned_manifest_if_needed(root, mc_dir, progress)
     cmd = [str(prepare_exe), "--prepare", "--server-jar", str(server_jar),
            "--minecraft-dir", str(mc_dir), "--root", str(root)]
-    code, lines = _run_horizon_command(cmd, root, env, cancel, log, "horizon-prepare")
+    code, lines = _run_horizon_command(cmd, root, env, cancel, log, "rust-prepare")
     if code != 0 and not applied and "is not a 26.3 version file" in "\n".join(lines):
         _horizon_apply_pinned_manifest(root, progress)
-        code, lines = _run_horizon_command(cmd, root, env, cancel, log, "horizon-prepare")
+        code, lines = _run_horizon_command(cmd, root, env, cancel, log, "rust-prepare")
     if code != 0:
         tail = "\n".join(lines[-15:])
         raise RuntimeError(
-            f"horizon-prepare gagal (kode {code}). Pastikan Minecraft {HORIZON_GAME_VERSION} "
+            f"Penyiapan resource gagal (kode {code}). Pastikan Minecraft {HORIZON_GAME_VERSION} "
             f"milikmu sudah pernah dijalankan sekali dari launcher resmi.\n{tail}")
     resources = horizon_resources()
     if resources is None:
-        raise RuntimeError("horizon-prepare selesai tetapi folder resource tidak ditemukan.")
+        raise RuntimeError("Penyiapan selesai tetapi folder resource tidak ditemukan.")
     return resources
 
 

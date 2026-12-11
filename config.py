@@ -8,7 +8,7 @@ from pathlib import Path
 
 APP_NAME = "CxW Launcher"
 APP_SUBTITLE = "by CoCo X Who"
-APP_VERSION = "2.23.10.6"
+APP_VERSION = "2.23.10.8"
 
 # Minecraft: Rust Edition is Horizon (github.com/horizon-rust/horizon) —
 # Minecraft 26.3 rewritten in Rust by the Horizon Team. CxW downloads the

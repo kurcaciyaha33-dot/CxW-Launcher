@@ -397,7 +397,7 @@ HOME_BANNER_SLIDES = [
     ("Minecraft: Java Edition", "wallp/java.png",
      "Create an installation, choose a version, and jump back into your worlds."),
     ("Minecraft: Rust Edition", "wallp/rust.png",
-     "Minecraft 26.3 rewritten in Rust by Horizon — download the native build and play."),
+     "Minecraft 26.3 rewritten in Rust — download the native build and play."),
     ("Minecraft for Windows", "wallp/bedrock.png",
      "Launched through the official app when it is installed."),
     ("Minecraft Dungeons II", "wallp/dungeons2.png",
@@ -1429,7 +1429,7 @@ class PlayTab(QWidget):
             iv = QVBoxLayout(included); iv.setContentsMargins(16, 12, 16, 12); iv.setSpacing(6)
             inc_title = QLabel("CxW Launcher"); inc_title.setObjectName("newsTitle")
             inc_body = QLabel("What's included:\n• Minecraft: Java Edition installs\n"
-                              "• Minecraft: Rust Edition (Horizon) — no JVM\n• Microsoft, Ely.by & offline accounts")
+                              "• Minecraft: Rust Edition — no JVM\n• Microsoft, Ely.by & offline accounts")
             inc_body.setObjectName("subtle"); inc_body.setWordWrap(True)
             iv.addWidget(inc_title); iv.addWidget(inc_body)
             il.addWidget(platforms, 1); il.addWidget(included, 0, Qt.AlignmentFlag.AlignTop)
@@ -3188,6 +3188,7 @@ class RustEditionTab(QWidget):
         self._rust_process = None
         self._worker = None
         self._launch_after = False
+        self._rust_branded = False
         self._rust_log_path = Path(config.BASE_DIR) / "rust-edition.log"
         self._rust_monitor = QTimer(self)
         self._rust_monitor.setInterval(300)
@@ -3204,7 +3205,7 @@ class RustEditionTab(QWidget):
         pv = QVBoxLayout(promo); pv.setContentsMargins(22, 20, 22, 18); pv.setSpacing(10)
         promo_label = QLabel("MINECRAFT: RUST EDITION"); promo_label.setObjectName("promoEyebrow")
         promo_title = QLabel("Rewritten in Rust"); promo_title.setObjectName("h2"); promo_title.setWordWrap(True)
-        promo_detail = QLabel("Minecraft 26.3 rewritten in Rust by Horizon — one native executable, no JVM.")
+        promo_detail = QLabel("Minecraft 26.3 rewritten in Rust — one native executable, no JVM.")
         promo_detail.setObjectName("subtle"); promo_detail.setWordWrap(True)
         pv.addWidget(promo_label); pv.addWidget(promo_title); pv.addWidget(promo_detail)
         overlay = QWidget()
@@ -3230,7 +3231,7 @@ class RustEditionTab(QWidget):
         right = QWidget(); right.setMinimumWidth(250)
         right_row = QHBoxLayout(right); right_row.setContentsMargins(0, 0, 0, 0); right_row.setSpacing(8)
         self.download_btn = QPushButton("Unduh Minecraft: Rust Edition…"); self.download_btn.setObjectName("ghost")
-        self.download_btn.setToolTip("Unduh build game Horizon resmi dari GitHub (bukan launcher Horizon), verifikasi SHA-256, lalu siapkan dari Minecraft 26.3 milikmu.")
+        self.download_btn.setToolTip("Unduh Minecraft: Rust Edition resmi dari GitHub, verifikasi SHA-256, lalu siapkan dari Minecraft 26.3 milikmu.")
         self.download_btn.clicked.connect(self._download_or_cancel)
         folder_btn = QPushButton("Buka folder"); folder_btn.setObjectName("ghost")
         folder_btn.setToolTip(str(launcher_core.HORIZON_DIR))
@@ -3243,7 +3244,7 @@ class RustEditionTab(QWidget):
         row.addWidget(right, 0, 2)
         v.addWidget(bar)
 
-        note = QLabel("Minecraft: Rust Edition adalah Horizon — Minecraft 26.3 ditulis ulang dalam Rust oleh Horizon Team (LGPL-3.0). CxW mengunduh arsip game Elyhorizon dari GitHub Releases (build Horizon dengan dukungan login Ely.by; bukan launcher Horizon-nya), memverifikasi SHA-256, lalu menyiapkan resource dari salinan Minecraft: Java Edition 26.3 milikmu sendiri (pernah dijalankan sekali; Java 25 diunduh otomatis bila belum ada). Akun aktif CxW (Ely.by/Microsoft/Offline) diteruskan ke game lewat session-file Horizon. Horizon bukan produk resmi Mojang/Microsoft.")
+        note = QLabel("Minecraft: Rust Edition adalah Minecraft 26.3 yang ditulis ulang dalam Rust — satu executable native, tanpa JVM. CxW mengunduh build resminya dari GitHub Releases, memverifikasi SHA-256, lalu menyiapkan resource dari salinan Minecraft: Java Edition 26.3 milikmu sendiri (pernah dijalankan sekali; Java 25 diunduh otomatis bila belum ada). Akun aktif CxW (Ely.by/Microsoft/Offline) diteruskan ke game lewat session-file. Bukan produk resmi Mojang/Microsoft.")
         note.setObjectName("subtle"); note.setWordWrap(True); note.setContentsMargins(28, 24, 28, 24)
         v.addWidget(note); v.addStretch(1)
         layout = QVBoxLayout(self); layout.setContentsMargins(0, 0, 0, 0)
@@ -3260,30 +3261,37 @@ class RustEditionTab(QWidget):
     def _refresh_status(self):
         if getattr(self, "_worker", None) is not None and self._worker.isRunning():
             return
-        executable = self._executable()
-        runnable = executable is not None and (os.name == "nt" or os.access(executable, os.X_OK))
-        status = launcher_core.horizon_status()
-        version = f" {status['version']}" if status.get("version") else ""
+        try:
+            executable = self._executable()
+            runnable = executable is not None and (os.name == "nt" or os.access(executable, os.X_OK))
+            status = launcher_core.horizon_status()
+        except Exception:  # noqa: BLE001 - status pemeriksaan tidak boleh menggagalkan startup
+            self.status.setText("Minecraft: Rust Edition belum siap diperiksa.")
+            self.play.setEnabled(False)
+            self.play.setText("Not available")
+            return
+        raw_version = str(status.get("version") or "")
+        # Tag rilis bisa berawalan nama distribusi; tampilkan hanya nomor versinya.
+        display_version = raw_version.removeprefix("elyhorizon-")
+        version = f" {display_version}" if display_version else ""
         # Play is enabled when the client exists (Play then prepares if needed)
         # or when it does not (Play downloads first), except on unsupported platforms.
         supported = bool(launcher_core.horizon_asset_name())
         self.play.setEnabled(supported)
         if not supported:
-            self.status.setText("Build Horizon belum tersedia untuk platform ini — lihat github.com/horizon-rust/horizon/releases.")
+            self.status.setText("Build Minecraft: Rust Edition belum tersedia untuk platform ini.")
             self.download_btn.setText("Buka GitHub Releases…")
         elif executable is None:
-            self.status.setText("Minecraft: Rust Edition (Horizon) belum diunduh. Tekan Play atau Unduh untuk mengambil build resmi dari GitHub.")
+            self.status.setText("Minecraft: Rust Edition belum diunduh. Tekan Play atau Unduh untuk mengambil build resmi dari GitHub.")
             self.download_btn.setText("Unduh Minecraft: Rust Edition…")
         elif not status["prepared"]:
-            label = "Elyhorizon" if status.get("source") == "elyhorizon" else "Horizon"
-            self.status.setText(f"Terunduh ({label}{version}) — tekan Play untuk menyiapkan dari Minecraft 26.3 milikmu (Java 25 otomatis).")
+            self.status.setText(f"Terunduh{version} — tekan Play untuk menyiapkan dari Minecraft 26.3 milikmu (Java 25 otomatis).")
             self.download_btn.setText("Perbarui dari GitHub…")
         elif runnable:
-            label = "Elyhorizon" if status.get("source") == "elyhorizon" else "Horizon"
-            self.status.setText(f"Siap dijalankan · {label}{version} · Minecraft 26.3 ditulis ulang dalam Rust · tanpa JVM")
+            self.status.setText(f"Siap dijalankan{version} · Minecraft 26.3 ditulis ulang dalam Rust · tanpa JVM")
             self.download_btn.setText("Perbarui dari GitHub…")
         else:
-            self.status.setText("Executable Horizon tidak ditandai dapat dijalankan.")
+            self.status.setText("Executable Minecraft: Rust Edition tidak ditandai dapat dijalankan.")
             self.download_btn.setText("Perbarui dari GitHub…")
         self.status.setToolTip(str(executable) if executable else "")
         self.play.setText("Play" if supported else "Not available")
@@ -3304,7 +3312,7 @@ class RustEditionTab(QWidget):
             self.status.setText("Membatalkan unduhan…")
             return
         if not launcher_core.horizon_asset_name():
-            QDesktopServices.openUrl(QUrl(f"https://github.com/{launcher_core.HORIZON_REPO}/releases"))
+            QDesktopServices.openUrl(QUrl(f"https://github.com/{launcher_core.ELYHORIZON_REPO}/releases"))
             return
         self._start_download(full=self._executable() is None, launch_after=True)
 
@@ -3314,7 +3322,7 @@ class RustEditionTab(QWidget):
         self._launch_after = launch_after
         self.play.setEnabled(False)
         self.download_btn.setText("Batalkan unduhan")
-        self.status.setText("Mengunduh Minecraft: Rust Edition (Horizon)…")
+        self.status.setText("Mengunduh Minecraft: Rust Edition…")
         self._worker = HorizonWorker(self.ctx.settings.minecraft_dir, full, self)
         self._worker.progress.connect(self._on_horizon_progress)
         self._worker.log_line.connect(self.ctx.log.emit)
@@ -3417,6 +3425,7 @@ class RustEditionTab(QWidget):
                 )
             self.status.setText("Starting Minecraft: Rust Edition…")
             self.ctx.log.emit(f"[rust-edition] started pid={self._rust_process.pid}: {executable}")
+            self._rust_branded = False
             self._rust_monitor.start()
         except OSError as exc:
             self._rust_process = None
@@ -3432,6 +3441,9 @@ class RustEditionTab(QWidget):
             return
         exit_code = process.poll()
         if exit_code is None:
+            if not self._rust_branded and launcher_core.brand_rust_window(process.pid):
+                self._rust_branded = True
+                self.ctx.log.emit("[rust-edition] jendela game diberi merek CxW Rust System")
             return
 
         self._rust_monitor.stop()
@@ -3718,7 +3730,7 @@ class MainWindow(QMainWindow):
         nav_btn("Home", "home", 0, True)
         nav_btn("MINECRAFT:\nJava Edition", "grass_block", 1)
         nav_btn("Minecraft:\nRust Edition", "grass_block", 9,
-                tip=f"{config.JAVA_RUST_REWRITE_NAME} — Minecraft 26.3 rewritten in Rust by Horizon, no JVM required")
+                tip=f"{config.JAVA_RUST_REWRITE_NAME} — Minecraft 26.3 rewritten in Rust, no JVM required")
         nav_btn("Minecraft for\nWindows", "dirt", 2)
         nav_btn("Minecraft\nDungeons II", "dungeons2", 3)
         nav_btn("Minecraft\nDungeons", "dungeons", 4)
