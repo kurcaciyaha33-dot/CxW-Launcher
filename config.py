@@ -8,7 +8,7 @@ from pathlib import Path
 
 APP_NAME = "CxW Launcher"
 APP_SUBTITLE = "by CoCo X Who"
-APP_VERSION = "2.23.9.4"
+APP_VERSION = "2.23.10.1"
 
 # Minecraft: Java Edition rewritten in Rust — a native build that runs
 # without a JVM or any Java runtime. (The former working title
