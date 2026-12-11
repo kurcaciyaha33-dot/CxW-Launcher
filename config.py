@@ -78,6 +78,9 @@ DEFAULT_SETTINGS = {
     "keep_launcher_open": True,
     "auto_download_java": True,
     "java_setup_done": False,
+    "show_snapshot_versions": False,
+    "show_beta_versions": False,
+    "show_alpha_versions": False,
     "last_instance": "",
     "rust_edition_executable": "",
 }

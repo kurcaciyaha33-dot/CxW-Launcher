@@ -823,7 +823,24 @@ class InstallationDialog(QDialog):
             QUrl("https://www.minecraft.net/en-us/download/server")))
         version_label_row.addWidget(field_label("VERSION")); version_label_row.addStretch(1); version_label_row.addWidget(server_btn)
         v.addLayout(version_label_row)
+        self.version_search = QLineEdit(); self.version_search.setPlaceholderText("Cari versi… (mis. 1.20)")
+        self.version_search.setClearButtonEnabled(True)
+        self.version_search.textChanged.connect(self._fill_versions)
+        v.addWidget(self.version_search)
         self.version = QComboBox(); self.version.setMaxVisibleItems(12); v.addWidget(self.version)
+        # Version-type filters (default Release only; choices persist in settings).
+        self._type_toggles = {}
+        toggle_row = QHBoxLayout(); toggle_row.setSpacing(14)
+        for key, label in (("show_snapshot_versions", "Tampilkan Snapshot"),
+                           ("show_beta_versions", "Tampilkan Beta"),
+                           ("show_alpha_versions", "Tampilkan Alpha")):
+            check = QCheckBox(label)
+            check.setChecked(bool(ctx.settings.get(key, False)))
+            check.toggled.connect(lambda checked, k=key: self._toggle_version_type(k, checked))
+            self._type_toggles[key] = check
+            toggle_row.addWidget(check)
+        toggle_row.addStretch(1)
+        v.addLayout(toggle_row)
         v.addWidget(field_label("LOADER"))
         self.loader = QComboBox(); self.loader.addItems(config.LOADERS)
         if inst:
@@ -904,25 +921,50 @@ class InstallationDialog(QDialog):
         VERSION_CACHE["list"] = lst
         self._fill_versions()
 
+    def _toggle_version_type(self, key, checked):
+        self.ctx.settings.set(key, bool(checked))
+        self.ctx.settings.save()
+        self._fill_versions()
+
     def _fill_versions(self):
-        # Official-style dropdown: friendly Latest entries first, then every
-        # version prefixed by its type ("release 26.4", "snapshot ...").
+        # Default: Release only. Snapshot/Beta/Alpha appear when their toggle
+        # is on (persisted in settings); the search box filters by version id.
+        # Items carry a friendly type label (Release/Snapshot/Beta/Alpha).
         lst = VERSION_CACHE["list"] or []
-        keep = self.version.currentData() or (self.edit or {}).get("version", "")
+        show = {"release": True,
+                "snapshot": self._type_toggles["show_snapshot_versions"].isChecked(),
+                "old_beta": self._type_toggles["show_beta_versions"].isChecked(),
+                "old_alpha": self._type_toggles["show_alpha_versions"].isChecked()}
+        labels = {"release": "Release", "snapshot": "Snapshot", "old_beta": "Beta", "old_alpha": "Alpha"}
+        query = self.version_search.text().strip().lower()
+        # Hanya versi milik instalasi yang sedang diedit yang dipaksa tetap
+        # terlihat; pilihan sementara ikut filter (search/toggle).
+        keep = (self.edit or {}).get("version", "")
         self.version.clear()
+        added = set()
         latest_release = next((v["id"] for v in lst if v["type"] == "release"), None)
         latest_snapshot = next((v["id"] for v in lst if v["type"] == "snapshot"), None)
-        if latest_release:
-            self.version.addItem(f"Latest release ({latest_release})", latest_release)
-        if latest_snapshot:
-            self.version.addItem(f"Latest snapshot ({latest_snapshot})", latest_snapshot)
+        if latest_release and not query:
+            self.version.addItem(f"Latest release ({latest_release})", latest_release); added.add(latest_release)
+        if latest_snapshot and show["snapshot"] and not query:
+            self.version.addItem(f"Latest snapshot ({latest_snapshot})", latest_snapshot); added.add(latest_snapshot)
         for v in lst:
-            self.version.addItem(f"{v['type']} {v['id']}", v["id"])
-        if keep:
-            idx = self.version.findData(keep)
-            if idx >= 0:
-                self.version.setCurrentIndex(idx)
-        self.status.setText(f"{self.version.count()} versi tersedia" if lst else "Daftar versi kosong")
+            if not show.get(v["type"], False):
+                continue
+            if query and query not in v["id"].lower():
+                continue
+            if v["id"] in added:
+                continue
+            self.version.addItem(f"{labels.get(v['type'], v['type'])} · {v['id']}", v["id"])
+            added.add(v["id"])
+        # Versi yang sedang diedit tetap terlihat walau tipenya terfilter.
+        if keep and keep not in added and (not query or query in keep.lower()):
+            entry = next((v for v in lst if v["id"] == keep), None)
+            label = labels.get(entry["type"], entry["type"]) if entry else "Terpilih"
+            self.version.insertItem(0, f"{label} · {keep}", keep)
+        idx = self.version.findData(keep) if keep else -1
+        self.version.setCurrentIndex(idx if idx >= 0 else 0)
+        self.status.setText(f"{self.version.count()} versi ditampilkan" if lst else "Daftar versi kosong")
 
     def _toggle_more_options(self, checked):
         self.more_box.setVisible(checked)
