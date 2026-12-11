@@ -1,7 +1,6 @@
 # CxW Launcher 2.23.9.4
 
 [![Latest release](https://img.shields.io/github/v/release/kurcaciyaha33-dot/CxW-Launcher?label=latest%20release)](https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![License: LGPL-3.0](https://img.shields.io/badge/license-LGPL-green)](LICENSE)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL-green)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20Android-blue)](#downloads-and-updates)
@@ -77,12 +76,6 @@ The feature-by-feature implementation and verification status against [`prompt-r
 | Android | `android/amethyst/gradlew :app_pojavlauncher:packageCxwApks` | Four ABI APKs and one universal APK; the task collects them in `android/dist-apks/` |
 
 GitHub Actions builds Windows x64/ARM64, macOS x86_64/arm64, Linux amd64/arm64, and Android ABI packages. Android release APK signing requires the Actions secret `GPLAY_KEYSTORE_PASSWORD`. For a local installable debug APK using the production package ID, run `android/amethyst/gradlew :app_pojavlauncher:assembleDebug -PcxwExactDebugPackage` from `android/amethyst`. Initialize the submodule with `git submodule update --init --recursive` before building Android locally. Android Settings includes an updater for ABI-tagged GitHub releases. Release notes are stored under `.github/release-notes/`; release builds attach a `SHA256SUMS.txt` file. Add the public Azure Application ID as the Actions secret `CXW_AZURE_CLIENT_ID` to enable Microsoft sign-in in desktop release builds.
-
-## License
-
-MIT — see [LICENSE](LICENSE). The Android app under `android/amethyst` is a git submodule of [CxW-Amethyst-Android](https://github.com/kurcaciyaha33-dot/CxW-Amethyst-Android) (based on PojavLauncher) and keeps that repository's own license.
-
-CxW Launcher is an independent community project and is not an official Minecraft product. Minecraft is a trademark of Mojang Synergies AB.
 
 ## License
 
