@@ -53,6 +53,7 @@ cargo build --locked --release --manifest-path rust-edition/Cargo.toml \
 install -m 0755 rust-edition/target/release/CxW-Rust-System dist/CxWLauncher/CxW-Rust-System
 install -m 0755 rust-edition/target/release/CxW-Rust-System-Prepare dist/CxWLauncher/CxW-Rust-System-Prepare
 cp rust-edition/research-lock.json dist/CxWLauncher/research-lock.json
+cp -a rust-edition/mods dist/CxWLauncher/mods
 
 arch="$(dpkg --print-architecture 2>/dev/null || uname -m)"
 case "$arch" in

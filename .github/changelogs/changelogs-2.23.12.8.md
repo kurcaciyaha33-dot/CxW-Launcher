@@ -1,6 +1,6 @@
 *CxW Launcher*
 
-2.23.12.6
+2.23.12.8
 
 _Download Now :_
 https://cocoxwho-thedev.github.io/CxW-Launcher/

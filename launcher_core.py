@@ -864,60 +864,100 @@ def _brand_rust_window_linux(pid: int) -> bool:
 
 
 def _rust_ensure_minecraft_files(progress=None, cancel=None) -> Path:
-    """Download Minecraft 26.3 into CxW Rust System's managed folder and return its server jar.
+    """Download the lock-pinned Minecraft 26.3 file set into the managed folder.
 
-    CxW Launcher fetches the official 26.3 files itself (client jar, libraries
-    and assets, via minecraft-launcher-lib) into RUST_MINECRAFT_DIR, so
-    preparation works on Windows/Linux/macOS without the official launcher
-    ever having been run. Re-running only downloads what is missing."""
-    import minecraft_launcher_lib as mll
-
+    Downloads exactly the artifacts pinned by research-lock.json (version
+    manifest, client jar, libraries, asset index + objects, server jar)
+    from Mojang's public file servers, verifying SHA-1 hashes. This is
+    the same pinned set the prepare binary validates, so preparation works
+    regardless of Mojang republishing the current version JSON under new
+    library names — and with no official-launcher run on any desktop OS.
+    Already-downloaded files with matching hashes are reused."""
     def _check_cancel():
         if cancel is not None and cancel.is_set():
             raise JavaDownloadCancelled("Penyiapan CxW Rust System dibatalkan.")
 
     _check_cancel()
-    RUST_MINECRAFT_DIR.mkdir(parents=True, exist_ok=True)
-    state = {"done": 0, "max": 0}
-
-    def _set_status(text):
-        _check_cancel()
-        if progress:
-            progress(0, 0, f"Mengunduh Minecraft {RUST_GAME_VERSION} untuk CxW Rust System: {text}")
-
-    def _set_max(total):
-        state["max"] = int(total or 0)
-
-    def _set_progress(done):
-        _check_cancel()
-        state["done"] = int(done or 0)
-        if progress:
-            progress(state["done"], state["max"],
-                     f"Mengunduh file Minecraft {RUST_GAME_VERSION} (sekali saja)…")
-
-    cb = {"setStatus": _set_status, "setMax": _set_max, "setProgress": _set_progress}
-    mll.install.install_minecraft_version(RUST_GAME_VERSION, str(RUST_MINECRAFT_DIR), callback=cb)
-    _check_cancel()
+    lock = (_rust_research_lock(RUST_SYSTEM_DIR).get("minecraft") or {})
+    pinned = str(lock.get("manifest_sha1") or "").lower()
+    if len(pinned) != 40:
+        raise RuntimeError("research-lock.json untuk CxW Rust System tidak ditemukan atau tidak valid.")
     version_dir = RUST_MINECRAFT_DIR / "versions" / RUST_GAME_VERSION
-    version_json = version_dir / f"{RUST_GAME_VERSION}.json"
-    data = json.loads(version_json.read_text(encoding="utf-8"))
-    server_url = (((data.get("downloads") or {}).get("server") or {}).get("url") or "")
-    if not server_url:
-        raise RuntimeError("Version JSON Minecraft 26.3 tidak berisi URL server jar.")
-    server_jar = version_dir / "server.jar"
-    if not server_jar.is_file() or server_jar.stat().st_size == 0:
+    version_json_path = version_dir / f"{RUST_GAME_VERSION}.json"
+    version_dir.mkdir(parents=True, exist_ok=True)
+
+    if version_json_path.is_file() and _sha1_of_file(version_json_path) == pinned:
+        data = json.loads(version_json_path.read_text(encoding="utf-8"))
+    else:
         if progress:
-            progress(0, 0, "Mengunduh server jar Minecraft 26.3…")
-        with requests.get(server_url, stream=True, headers=HEADERS, timeout=60) as r:
+            progress(0, 0, f"Mengunduh manifest resmi Minecraft {RUST_GAME_VERSION} (pinned)…")
+        url = f"https://piston-meta.mojang.com/v1/packages/{pinned}/{RUST_GAME_VERSION}.json"
+        r = requests.get(url, headers=HEADERS, timeout=120)
+        r.raise_for_status()
+        if hashlib.sha1(r.content).hexdigest().lower() != pinned:
+            raise RuntimeError("Manifest Minecraft 26.3 terpaku tidak cocok dengan pin SHA-1-nya.")
+        version_json_path.write_bytes(r.content)
+        data = json.loads(r.content.decode("utf-8"))
+
+    jobs = []  # (url, dest, expected_sha1)
+    downloads = data.get("downloads") or {}
+    for kind, filename in (("client", f"{RUST_GAME_VERSION}.jar"), ("server", "server.jar")):
+        entry = downloads.get(kind) or {}
+        if entry.get("url"):
+            jobs.append((entry["url"], version_dir / filename, str(entry.get("sha1") or "").lower()))
+    for library in data.get("libraries") or []:
+        artifact = ((library.get("downloads") or {}).get("artifact") or {})
+        if artifact.get("url") and artifact.get("path"):
+            jobs.append((artifact["url"], RUST_MINECRAFT_DIR / "libraries" / artifact["path"],
+                         str(artifact.get("sha1") or "").lower()))
+
+    asset_index = data.get("assetIndex") or {}
+    index_path = RUST_MINECRAFT_DIR / "assets" / "indexes" / f"{asset_index.get('id')}.json"
+    if asset_index.get("url"):
+        if progress:
+            progress(0, 0, "Mengunduh asset index Minecraft 26.3…")
+        index_path.parent.mkdir(parents=True, exist_ok=True)
+        if not (index_path.is_file() and asset_index.get("sha1")
+                and _sha1_of_file(index_path) == str(asset_index["sha1"]).lower()):
+            r = requests.get(asset_index["url"], headers=HEADERS, timeout=120)
             r.raise_for_status()
-            with open(server_jar, "wb") as f:
+            if asset_index.get("sha1") and hashlib.sha1(r.content).hexdigest().lower() != str(asset_index["sha1"]).lower():
+                raise RuntimeError("Asset index Minecraft 26.3 tidak cocok dengan SHA-1-nya.")
+            index_path.write_bytes(r.content)
+        objects = (json.loads(index_path.read_text(encoding="utf-8")).get("objects") or {})
+        for entry in objects.values():
+            digest = str(entry.get("hash") or "")
+            if len(digest) == 40:
+                jobs.append((f"https://resources.download.minecraft.net/{digest[:2]}/{digest}",
+                             RUST_MINECRAFT_DIR / "assets" / "objects" / digest[:2] / digest,
+                             digest.lower()))
+
+    total = len(jobs)
+    if progress:
+        progress(0, total, f"Mengunduh {total} file Minecraft {RUST_GAME_VERSION} resmi (sekali saja)…")
+    for i, (url, dest, expected_sha1) in enumerate(jobs, 1):
+        _check_cancel()
+        if dest.is_file() and expected_sha1 and _sha1_of_file(dest) == expected_sha1:
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_suffix(dest.suffix + ".download")
+        digest = hashlib.sha1() if expected_sha1 else None
+        with requests.get(url, stream=True, headers=HEADERS, timeout=180) as r:
+            r.raise_for_status()
+            with open(tmp, "wb") as f:
                 for chunk in r.iter_content(1 << 16):
-                    if cancel is not None and cancel.is_set():
-                        f.close()
-                        server_jar.unlink(missing_ok=True)
-                        raise JavaDownloadCancelled("Penyiapan CxW Rust System dibatalkan.")
+                    _check_cancel()
                     f.write(chunk)
-    return server_jar
+                    if digest is not None:
+                        digest.update(chunk)
+        if digest is not None and digest.hexdigest() != expected_sha1:
+            tmp.unlink(missing_ok=True)
+            raise RuntimeError(f"Checksum file Minecraft tidak cocok: {dest.name}")
+        os.replace(tmp, dest)
+        if progress:
+            progress(i, total, f"Mengunduh file Minecraft {RUST_GAME_VERSION}… {i}/{total}")
+    _check_cancel()
+    return version_dir / "server.jar"
 
 
 def _sha1_of_file(path: Path) -> str:
@@ -939,7 +979,7 @@ def _run_rust_command(cmd, cwd, env, cancel, log, tag) -> tuple:
         for line in proc.stdout:
             if cancel is not None and cancel.is_set():
                 proc.terminate()
-                raise JavaDownloadCancelled("Penyiapan Minecraft: Rust Edition dibatalkan.")
+                raise JavaDownloadCancelled("Penyiapan CxW Rust System dibatalkan.")
             output_lines.append(line.rstrip())
             if log:
                 log(f"[{tag}] {line.rstrip()}")
@@ -953,44 +993,6 @@ def _rust_research_lock(root: Path) -> dict:
         return json.loads((Path(root) / "research-lock.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-
-
-def _rust_apply_pinned_manifest(root: Path, progress=None) -> bool:
-    """Download Mojang's pinned 26.3 version JSON to <root>/.local/minecraft/26.3/manifest.json.
-
-    Needed when the version JSON our launcher downloaded is a Mojang-republished
-    variant the prepare step does not know yet (CxW-Rust-System-Prepare rejects it by
-    SHA-1; its own error message suggests exactly this fallback file)."""
-    lock = _rust_research_lock(root)
-    pinned = str((lock.get("minecraft") or {}).get("manifest_sha1") or "")
-    version = str((lock.get("minecraft") or {}).get("version") or RUST_GAME_VERSION)
-    if not pinned:
-        return False
-    url = f"https://piston-meta.mojang.com/v1/packages/{pinned}/{version}.json"
-    if progress:
-        progress(0, 0, "Mengunduh manifest resmi Minecraft 26.3 untuk Minecraft: Rust Edition…")
-    r = requests.get(url, headers=HEADERS, timeout=60)
-    r.raise_for_status()
-    if hashlib.sha1(r.content).hexdigest().lower() != pinned.lower():
-        raise RuntimeError("Manifest 26.3 terpaku tidak cocok dengan pin SHA-1-nya.")
-    dest = Path(root) / ".local" / "minecraft" / version / "manifest.json"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(r.content)
-    return True
-
-
-def _rust_apply_pinned_manifest_if_needed(root: Path, mc_dir: str, progress=None) -> bool:
-    lock = _rust_research_lock(root)
-    minecraft_lock = lock.get("minecraft") or {}
-    pinned = str(minecraft_lock.get("manifest_sha1") or "")
-    if not pinned:
-        return False
-    version = str(minecraft_lock.get("version") or RUST_GAME_VERSION)
-    accepted = {pinned.lower()} | {str(s).lower() for s in minecraft_lock.get("accepted_manifest_sha1", [])}
-    version_json = Path(mc_dir) / "versions" / version / f"{version}.json"
-    if version_json.is_file() and _sha1_of_file(version_json) in accepted:
-        return False
-    return _rust_apply_pinned_manifest(root, progress)
 
 
 def rust_system_session_for_account(account: dict, session_path: Path) -> Path:
@@ -1040,6 +1042,20 @@ def ensure_rust_system_prepared(mc_dir: str = "", progress=None, cancel=None, lo
     lock_dest = RUST_SYSTEM_DIR / "research-lock.json"
     if lock_source.is_file() and not lock_dest.is_file():
         shutil.copy2(lock_source, lock_dest)
+    # The prepare binary compiles its exporter/oracle Java helpers from the
+    # mods/ tree under --root; ship it beside the launcher and copy it into
+    # the writable data folder once.
+    mods_dest = RUST_SYSTEM_DIR / "mods"
+    if not mods_dest.is_dir():
+        for _source, directory in _rust_search_dirs():
+            mods_candidate = directory / "mods"
+            if mods_candidate.is_dir():
+                shutil.copytree(mods_candidate, mods_dest)
+                break
+        else:
+            submodule_mods = Path(__file__).resolve().parent / "rust-edition" / "mods"
+            if submodule_mods.is_dir():
+                shutil.copytree(submodule_mods, mods_dest)
     if progress:
         progress(0, 0, f"Menyiapkan Java {RUST_JAVA_MAJOR}…")
     java_exe = resolve_java(RUST_JAVA_MAJOR, True, progress, cancel)
@@ -1055,11 +1071,7 @@ def ensure_rust_system_prepared(mc_dir: str = "", progress=None, cancel=None, lo
     cmd = [str(prepare_exe), "--prepare", "--server-jar", str(server_jar),
            "--minecraft-dir", str(RUST_MINECRAFT_DIR), "--root", str(RUST_SYSTEM_DIR),
            "--output", str(output)]
-    applied = _rust_apply_pinned_manifest_if_needed(RUST_SYSTEM_DIR, str(RUST_MINECRAFT_DIR), progress)
     code, lines = _run_rust_command(cmd, prepare_exe.parent, env, cancel, log, "rust-prepare")
-    if code != 0 and not applied and "is not a 26.3 version file" in "\n".join(lines):
-        _rust_apply_pinned_manifest(RUST_SYSTEM_DIR, progress)
-        code, lines = _run_rust_command(cmd, prepare_exe.parent, env, cancel, log, "rust-prepare")
     if code != 0:
         tail = "\n".join(lines[-15:])
         raise RuntimeError(
