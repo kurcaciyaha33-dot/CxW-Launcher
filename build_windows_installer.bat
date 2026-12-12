@@ -13,7 +13,10 @@ if /I "%BUILD_MACHINE%"=="x86_64" set "BUILD_ARCH=x64"
 if not defined BUILD_ARCH goto :err
 call build_rust_edition.bat || goto :err
 if not exist "rust-edition\target\release\CxW-Rust-System.exe" goto :err
+if not exist "rust-edition\target\release\CxW-Rust-System-Prepare.exe" goto :err
 copy /y "rust-edition\target\release\CxW-Rust-System.exe" "dist\CxWLauncher\CxW-Rust-System.exe" >nul || goto :err
+copy /y "rust-edition\target\release\CxW-Rust-System-Prepare.exe" "dist\CxWLauncher\CxW-Rust-System-Prepare.exe" >nul || goto :err
+copy /y "rust-edition\research-lock.json" "dist\CxWLauncher\research-lock.json" >nul || goto :err
 if exist "dist\CxWLauncherPayload.zip" del /q "dist\CxWLauncherPayload.zip"
 python tools\zip_payload.py || goto :err
 python -m PyInstaller --noconfirm --clean --onefile --windowed --icon assets\setup_icon.ico ^

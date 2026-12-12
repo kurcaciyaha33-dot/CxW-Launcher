@@ -2945,11 +2945,12 @@ class SettingsPage(QWidget):
         # PyInstaller bundle when frozen, from the repo root from source.
         licenses_card, lic_layout = about_card()
         section_label(lic_layout, "LICENSES")
-        summary = QLabel("GPL-3.0-only • Android component LGPL-3.0"); summary.setObjectName("aboutSummary")
+        summary = QLabel("GPL-3.0-only • Android & CxW Rust System components LGPL-3.0"); summary.setObjectName("aboutSummary")
         lic_layout.addWidget(summary)
         attribution = QLabel(
-            "Komponen Android berbasis PojavLauncher/Amethyst (LGPL-3.0); pemberitahuan "
-            "copyright asli mereka tetap dipertahankan di COPYING.LESSER dan THIRD_PARTY_LICENSES.md.")
+            "Komponen Android berbasis PojavLauncher/Amethyst (LGPL-3.0); CxW Rust System berbasis "
+            "ElyHorizon/Horizon (LGPL-3.0); pemberitahuan copyright asli mereka tetap dipertahankan "
+            "di COPYING.LESSER, NOTICE.md, dan THIRD_PARTY_LICENSES.md.")
         attribution.setObjectName("subtle"); attribution.setWordWrap(True); lic_layout.addWidget(attribution)
         self.license_view = QPlainTextEdit(); self.license_view.setObjectName("licenseView")
         self.license_view.setReadOnly(True); self.license_view.setFont(monospace_font(12))
@@ -3149,16 +3150,44 @@ class ExternalEditionTab(QWidget):
         layout.addWidget(scroll_wrap(inner), 1)
 
 
+class RustPrepareWorker(QThread):
+    """Siapkan resource CxW Rust System dari Minecraft 26.3 milikmu di background."""
+    progress = pyqtSignal(int, int, str)
+    log_line = pyqtSignal(str)
+    done = pyqtSignal(object)
+    failed = pyqtSignal(str)
+    cancelled = pyqtSignal()
+
+    def __init__(self, mc_dir, parent=None):
+        super().__init__(parent)
+        self.mc_dir = mc_dir
+        self.cancel_event = threading.Event()
+
+    def run(self):
+        def prog(done, total, text=""):
+            self.progress.emit(int(done), int(total), str(text))
+        try:
+            launcher_core.ensure_rust_system_prepared(
+                self.mc_dir, prog, self.cancel_event, self.log_line.emit)
+            self.done.emit({})
+        except launcher_core.JavaDownloadCancelled:
+            self.cancelled.emit()
+        except Exception as e:  # noqa: BLE001
+            self.failed.emit(str(e) or e.__class__.__name__)
+
+
 class RustEditionTab(QWidget):
-    """CxW Rust System — the native Rust voxel game system embedded in
-    CxW Launcher. The engine binary is bundled beside the launcher
-    executable (and also released standalone from the CxW-Rust-System
-    repository); Play launches it directly — no download, no JVM, no
-    external game files."""
+    """CxW Rust System — sistem game Rust native (basis ElyHorizon, login
+    Ely.by) yang dibangun dari source, direbrand 100% menjadi CxW Rust
+    System, dan dibundel native di dalam CxW Launcher. Play menyiapkan
+    resource (sekali saja, dari salinan Minecraft 26.3 milikmu) lalu
+    menjalankan binary bundled langsung — tanpa unduhan game eksternal."""
     def __init__(self, ctx):
         super().__init__()
         self.ctx = ctx
         self._rust_process = None
+        self._worker = None
+        self._launch_after = False
         self._rust_branded = False
         self._rust_log_path = Path(config.BASE_DIR) / "cxw-rust-system.log"
         self._rust_monitor = QTimer(self)
@@ -3176,7 +3205,7 @@ class RustEditionTab(QWidget):
         pv = QVBoxLayout(promo); pv.setContentsMargins(22, 20, 22, 18); pv.setSpacing(10)
         promo_label = QLabel("CXW RUST SYSTEM"); promo_label.setObjectName("promoEyebrow")
         promo_title = QLabel("Native Rust, embedded"); promo_title.setObjectName("h2"); promo_title.setWordWrap(True)
-        promo_detail = QLabel("Game voxel native dalam Rust — tertanam langsung di CxW Launcher, tanpa JVM dan tanpa unduhan eksternal.")
+        promo_detail = QLabel("Minecraft 26.3 dalam Rust native — tertanam di CxW Launcher, tanpa JVM. Akun Ely.by/Microsoft diteruskan ke game.")
         promo_detail.setObjectName("subtle"); promo_detail.setWordWrap(True)
         pv.addWidget(promo_label); pv.addWidget(promo_title); pv.addWidget(promo_detail)
         overlay = QWidget()
@@ -3206,13 +3235,16 @@ class RustEditionTab(QWidget):
         self.github_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(f"https://github.com/{launcher_core.RUST_SYSTEM_REPO}")))
         self.folder_btn = QPushButton("Buka folder"); self.folder_btn.setObjectName("ghost")
         self.folder_btn.clicked.connect(self._open_folder)
-        right_row.addStretch(1); right_row.addWidget(self.folder_btn); right_row.addWidget(self.github_btn)
+        self.prepare_btn = QPushButton("Siapkan resource…"); self.prepare_btn.setObjectName("ghost")
+        self.prepare_btn.setToolTip("Siapkan resource CxW Rust System dari salinan Minecraft: Java Edition 26.3 milikmu (sekali saja; Java 25 diunduh otomatis bila belum ada).")
+        self.prepare_btn.clicked.connect(self._prepare_or_cancel)
+        right_row.addStretch(1); right_row.addWidget(self.folder_btn); right_row.addWidget(self.prepare_btn); right_row.addWidget(self.github_btn)
         row.setColumnStretch(0, 1); row.setColumnStretch(2, 1)
         row.addWidget(left, 0, 0); row.addWidget(self.play, 0, 1, Qt.AlignmentFlag.AlignCenter)
         row.addWidget(right, 0, 2)
         v.addWidget(bar)
 
-        note = QLabel("CxW Rust System adalah sistem game voxel native yang ditulis dalam Rust oleh CoCo X Who — satu program native tanpa JVM dan tanpa runtime Java. Di CxW Launcher ia tertanam langsung: binary-nya dibundel di samping executable launcher pada paket desktop resmi, jadi Play menjalankannya seketika tanpa unduhan apa pun. Engine yang sama juga dirilis standalone di github.com/cocoxwho-thedev/CxW-Rust-System, dan dunia tersimpan dari kedua bentuk berbagi folder saves yang sama. Ini game voxel orisinal clean-room (bukan Minecraft dan tidak kompatibel dengan dunia/aset Minecraft); bukan produk resmi Mojang/Microsoft.")
+        note = QLabel("CxW Rust System adalah Minecraft: Java Edition 26.3 yang ditulis ulang dalam Rust (basis ElyHorizon — distribusi Horizon dengan login Ely.by), dibangun dari source dan direbrand 100% menjadi CxW Rust System oleh CoCo X Who. Binary-nya dibundel native di dalam paket CxW Launcher, jadi tidak ada unduhan game eksternal: tekan Play dan resource disiapkan sekali saja dari salinan Minecraft: Java Edition 26.3 milikmu sendiri (pernah dijalankan sekali; Java 25 diunduh otomatis bila belum ada). Akun aktif CxW (Ely.by/Microsoft/Offline) diteruskan ke game lewat session-file. Engine yang sama juga dirilis standalone di github.com/cocoxwho-thedev/CxW-Rust-System. Bukan produk resmi Mojang/Microsoft.")
         note.setObjectName("subtle"); note.setWordWrap(True); note.setContentsMargins(28, 24, 28, 24)
         v.addWidget(note); v.addStretch(1)
         layout = QVBoxLayout(self); layout.setContentsMargins(0, 0, 0, 0)
@@ -3223,45 +3255,99 @@ class RustEditionTab(QWidget):
         return launcher_core.rust_system_executable(self.ctx.settings)
 
     def _open_folder(self):
-        executable = self._executable()
-        folder = executable.parent if executable is not None else launcher_core.RUST_SYSTEM_DIR
-        open_folder(folder)
+        open_folder(launcher_core.RUST_SYSTEM_DIR)
 
     def _refresh_status(self):
+        if getattr(self, "_worker", None) is not None and self._worker.isRunning():
+            return
         try:
+            executable = self._executable()
+            runnable = executable is not None and (os.name == "nt" or os.access(executable, os.X_OK))
             status = launcher_core.rust_system_status(self.ctx.settings)
-            executable = status["executable"]
         except Exception:  # noqa: BLE001 - status pemeriksaan tidak boleh menggagalkan startup
             self.status.setText("CxW Rust System belum siap diperiksa.")
             self.play.setEnabled(False)
             self.play.setText("Not available")
             return
-        runnable = executable is not None and (os.name == "nt" or os.access(executable, os.X_OK))
-        self.folder_btn.setToolTip(str(executable.parent) if executable else str(launcher_core.RUST_SYSTEM_DIR))
+        self.folder_btn.setToolTip(str(launcher_core.RUST_SYSTEM_DIR))
         self.status.setToolTip(str(executable) if executable else "")
         if executable is None:
             self.status.setText(
-                "CxW Rust System belum ditemukan di instalasi ini. Unduh build standalone dari "
-                "GitHub CxW-Rust-System, atau build dari source (cargo build --release di folder rust-edition).")
+                "CxW Rust System belum tersedia di instalasi ini. Perbarui CxW Launcher, unduh build "
+                "standalone dari GitHub CxW-Rust-System, atau build dari source (folder rust-edition).")
             self.play.setEnabled(False)
             self.play.setText("Not available")
-        elif runnable:
-            source_labels = {
-                "bundled": "tertanam native di CxW Launcher",
-                "source": "build source lokal (rust-edition/target/release)",
-                "override": "path manual dari Settings",
-                "data": "salinan lokal",
-            }
-            label = source_labels.get(status.get("source", ""), "siap")
-            self.status.setText(f"Siap dijalankan · {label} · v{config.APP_VERSION} · tanpa JVM")
+            self.prepare_btn.setText("Siapkan resource…")
+        elif not status["prepared"]:
+            self.status.setText("Terbundel native — tekan Play untuk menyiapkan dari Minecraft 26.3 milikmu (Java 25 otomatis, sekali saja).")
             self.play.setEnabled(True)
             self.play.setText("Play")
+            self.prepare_btn.setText("Siapkan resource…")
+        elif runnable:
+            self.status.setText(f"Siap dijalankan · v{config.APP_VERSION} · Minecraft 26.3 dalam Rust · tanpa JVM")
+            self.play.setEnabled(True)
+            self.play.setText("Play")
+            self.prepare_btn.setText("Siapkan ulang resource…")
         else:
             self.status.setText("Executable CxW Rust System tidak ditandai dapat dijalankan.")
             self.play.setEnabled(False)
             self.play.setText("Not available")
+            self.prepare_btn.setText("Siapkan ulang resource…")
+
+    def _prepare_or_cancel(self):
+        if getattr(self, "_worker", None) is not None and self._worker.isRunning():
+            self._worker.cancel_event.set()
+            self.status.setText("Membatalkan penyiapan…")
+            return
+        self._start_prepare(launch_after=False)
+
+    def _start_prepare(self, launch_after=False):
+        if getattr(self, "_worker", None) is not None and self._worker.isRunning():
+            return
+        self._launch_after = launch_after
+        self.play.setEnabled(False)
+        self.prepare_btn.setText("Batalkan penyiapan")
+        self.status.setText("Menyiapkan CxW Rust System…")
+        self._worker = RustPrepareWorker(self.ctx.settings.minecraft_dir, self)
+        self._worker.progress.connect(self._on_prepare_progress)
+        self._worker.log_line.connect(self.ctx.log.emit)
+        self._worker.done.connect(self._on_prepare_done)
+        self._worker.failed.connect(self._on_prepare_failed)
+        self._worker.cancelled.connect(self._on_prepare_cancelled)
+        self._worker.start()
+
+    def _on_prepare_progress(self, done, total, text):
+        if text:
+            self.status.setText(text)
+        if total > 0:
+            self.ctx.report_activity("rust-system", config.JAVA_RUST_REWRITE_NAME, text, done, total)
+
+    def _on_prepare_done(self, _info):
+        self.ctx.finish_activity("rust-system", "CxW Rust System siap.")
+        self._worker = None
+        self._refresh_status()
+        self.ctx.log.emit("[rust-system] CxW Rust System disiapkan.")
+        if getattr(self, "_launch_after", False):
+            self._launch_after = False
+            self._play()
+
+    def _on_prepare_failed(self, message):
+        self.ctx.finish_activity("rust-system", f"Gagal: {message}")
+        self._worker = None
+        self.status.setText(f"Gagal menyiapkan CxW Rust System: {message}")
+        self._refresh_status()
+        QMessageBox.warning(self, config.JAVA_RUST_REWRITE_NAME, message)
+
+    def _on_prepare_cancelled(self):
+        self.ctx.finish_activity("rust-system", "Dibatalkan.")
+        self._worker = None
+        self._launch_after = False
+        self.status.setText("Penyiapan dibatalkan.")
+        self._refresh_status()
 
     def _play(self):
+        if getattr(self, "_worker", None) is not None and self._worker.isRunning():
+            return
         if self._rust_process is not None and self._rust_process.poll() is None:
             self.status.setText("CxW Rust System sedang berjalan.")
             return
@@ -3272,8 +3358,11 @@ class RustEditionTab(QWidget):
                 self, config.JAVA_RUST_REWRITE_NAME,
                 "CxW Rust System belum tersedia di instalasi ini.\n\n"
                 "Paket resmi CxW Launcher sudah membundelnya — perbarui CxW Launcher, unduh build "
-                "standalone dari GitHub CxW-Rust-System, atau build dari source dengan "
-                "cargo build --release di folder rust-edition.")
+                "standalone dari GitHub CxW-Rust-System, atau build dari source di folder rust-edition.")
+            return
+        resources = launcher_core.rust_system_resources()
+        if resources is None:
+            self._start_prepare(launch_after=True)
             return
         if os.name != "nt" and not os.access(executable, os.X_OK):
             try:
@@ -3281,8 +3370,38 @@ class RustEditionTab(QWidget):
             except OSError:
                 self._refresh_status()
                 return
-        command, cwd = launcher_core.rust_launch_command(executable, [])
+        acc = self.ctx.accounts.active
+        if acc and acc.get("type") in ("elyby", "microsoft"):
+            # Validasi/refresh sesi dulu (background), lalu serahkan ke client
+            # lewat --session-file (format Launch API; Ely.by didukung client
+            # CxW Rust System). Token tidak pernah lewat command line.
+            self.play.setEnabled(False)
+            self.status.setText("Memvalidasi sesi akun…")
+            session_path = launcher_core.RUST_SYSTEM_DIR / "cxw-rust-system-session.json"
+
+            def _make_session():
+                self.ctx.accounts.ensure_valid(acc, config.AZURE_CLIENT_ID)
+                return launcher_core.rust_system_session_for_account(acc, session_path)
+
+            def _launch_with_session(p):
+                command, cwd = launcher_core.rust_launch_command(
+                    executable, ["--resources", str(resources), "--session-file", str(p)])
+                self._launch_client(command, cwd)
+
+            run_async(_make_session, _launch_with_session, self._on_session_failed)
+            return
+        args = ["--resources", str(resources)]
+        if acc and acc.get("type") == "offline":
+            args += ["--name", acc["username"]]
+        command, cwd = launcher_core.rust_launch_command(executable, args)
         self._launch_client(command, cwd)
+
+    def _on_session_failed(self, message):
+        self.status.setText(f"Sesi akun gagal divalidasi: {message}")
+        self.ctx.log.emit(f"[rust-system] session failed: {message}")
+        QMessageBox.warning(self, config.JAVA_RUST_REWRITE_NAME,
+                            f"Sesi akun gagal divalidasi:\n{message}")
+        self._refresh_status()
 
     def _launch_client(self, command, cwd=None):
         executable = Path(command[0])

@@ -449,15 +449,18 @@ def resolve_java(required: int, auto_download: bool = True, progress=None, cance
 
 
 # ------------------------------------------------------------ CxW Rust System
-# CxW Rust System is CoCo X Who?'s native Rust voxel game system
-# (github.com/cocoxwho-thedev/CxW-Rust-System): one native program, no JVM
-# and no Java runtime. It is bundled beside the CxW Launcher executable in
-# every desktop package (Windows, Linux, macOS) and launched directly from
-# the launcher's CxW Rust System page — no download and no external game
-# files. The same engine also ships as a standalone release from its own
-# repository. Worlds saved by either form share one saves folder; builds
-# before the rename used the minecraft-rust-edition data folder, which is
-# still honoured below so existing saves keep working.
+# CxW Rust System is CoCo X Who?'s native Rust game system: the ElyHorizon
+# engine (the Ely.by-enabled Horizon distribution, Minecraft 26.3 rewritten
+# in Rust) fully rebranded and built from source as CxW Rust System. Its
+# source lives in its own repository
+# (github.com/cocoxwho-thedev/CxW-Rust-System), referenced here as the
+# rust-edition/ submodule, and its binaries are bundled natively beside the
+# CxW Launcher executable in every desktop package — nothing is downloaded
+# at runtime. First Play prepares the game resources once from the user's
+# own Minecraft: Java Edition 26.3 copy (Java 25 is fetched automatically
+# when missing, via the standard Java resolver), then launches the bundled
+# CxW-Rust-System binary directly. Worlds prepared by 2.23.11.4 under the
+# old data folder name are reused when present.
 # Windows AppUserModelID of the launcher itself (set at startup in main.py);
 # the Rust game window gets the same ID so Windows groups it under the
 # CxW Launcher taskbar button instead of a separate game button.
@@ -466,8 +469,9 @@ RUST_SYSTEM_REPO = "cocoxwho-thedev/CxW-Rust-System"
 RUST_SYSTEM_DIR = config.BASE_DIR / "cxw-rust-system"
 LEGACY_RUST_DIR = config.BASE_DIR / "minecraft-rust-edition"
 RUST_SYSTEM_BINARY = "CxW-Rust-System.exe" if os.name == "nt" else "CxW-Rust-System"
-_LEGACY_RUST_BINARIES = ("cxw-minecraft-rust-edition.exe", "cxw-minecraft-rust-edition")
-_RUST_BINARY_NAMES = (RUST_SYSTEM_BINARY, *_LEGACY_RUST_BINARIES)
+RUST_PREPARE_BINARY = "CxW-Rust-System-Prepare.exe" if os.name == "nt" else "CxW-Rust-System-Prepare"
+RUST_GAME_VERSION = "26.3"
+RUST_JAVA_MAJOR = 25
 
 
 def _rust_setting_value(settings, key):
@@ -482,50 +486,59 @@ def _rust_setting_value(settings, key):
     return str((getattr(settings, "data", {}) or {}).get(key, "") or "")
 
 
-def _find_rust_system_executable(settings=None):
-    """Locate the bundled CxW Rust System binary. Returns (Path|None, source)."""
-    # 1. Explicit user override (new key first, legacy key second).
-    for key in ("cxw_rust_system_executable", "rust_edition_executable"):
-        override = _rust_setting_value(settings, key)
-        if override and Path(override).is_file():
-            return Path(override), "override"
-    # 2. Bundled beside the launcher executable / in this source tree.
-    search_dirs = []
+def _rust_search_dirs():
+    """(source-label, dir) pairs where bundled/submodule binaries live."""
+    dirs = []
     argv0 = sys.argv[0] if sys.argv else ""
     if argv0:
         try:
-            search_dirs.append(("bundled", Path(argv0).resolve().parent))
+            dirs.append(("bundled", Path(argv0).resolve().parent))
         except OSError:
             pass
-    search_dirs.append(("bundled", Path(__file__).resolve().parent))
+    dirs.append(("bundled", Path(__file__).resolve().parent))
     meipass = getattr(sys, "_MEIPASS", "")
     if meipass:
-        search_dirs.append(("bundled", Path(meipass)))
-    search_dirs.append(("source", Path(__file__).resolve().parent / "rust-edition" / "target" / "release"))
-    seen = set()
-    for source, directory in search_dirs:
+        dirs.append(("bundled", Path(meipass)))
+    dirs.append(("source", Path(__file__).resolve().parent / "rust-edition" / "target" / "release"))
+    seen, unique = set(), []
+    for source, directory in dirs:
         key = str(directory).casefold()
-        if key in seen:
-            continue
-        seen.add(key)
-        for name in _RUST_BINARY_NAMES:
-            candidate = directory / name
-            if candidate.is_file():
-                return candidate, source
-    # 3. A standalone/previously installed copy in the per-user data folder
-    #    (current folder first, then the pre-rename legacy folder).
+        if key not in seen:
+            seen.add(key)
+            unique.append((source, directory))
+    return unique
+
+
+def _find_named_binary(name, settings=None, override_keys=()):
+    for key in override_keys:
+        override = _rust_setting_value(settings, key)
+        if override and Path(override).is_file():
+            return Path(override), "override"
+    for source, directory in _rust_search_dirs():
+        candidate = directory / name
+        if candidate.is_file():
+            return candidate, source
+    return None, ""
+
+
+def _find_rust_system_executable(settings=None):
+    """Locate the bundled CxW Rust System client binary. Returns (Path|None, source)."""
+    found, source = _find_named_binary(
+        RUST_SYSTEM_BINARY, settings,
+        ("cxw_rust_system_executable", "rust_edition_executable"))
+    if found is not None:
+        return found, source
+    # Last resort: a standalone copy dropped into the per-user data folder.
     for root in (RUST_SYSTEM_DIR, LEGACY_RUST_DIR):
-        if not root.is_dir():
-            continue
-        for name in _RUST_BINARY_NAMES:
-            for candidate in sorted(root.rglob(name), key=lambda p: len(p.parts)):
+        if root.is_dir():
+            for candidate in sorted(root.rglob(RUST_SYSTEM_BINARY), key=lambda p: len(p.parts)):
                 if candidate.is_file():
                     return candidate, "data"
     return None, ""
 
 
 def rust_system_executable(settings=None):
-    """CxW Rust System binary bundled with this launcher, or None."""
+    """CxW Rust System client binary bundled with this launcher, or None."""
     executable, _source = _find_rust_system_executable(settings)
     if executable is not None:
         try:
@@ -535,10 +548,46 @@ def rust_system_executable(settings=None):
     return executable
 
 
+def rust_system_prepare_executable(settings=None):
+    """CxW-Rust-System-Prepare binary bundled with this launcher, or None."""
+    found, _source = _find_named_binary(RUST_PREPARE_BINARY, settings)
+    return found
+
+
+def rust_system_lock_source() -> Path:
+    """research-lock.json shipped beside the prepare binary / in the submodule."""
+    for _source, directory in _rust_search_dirs():
+        candidate = directory / "research-lock.json"
+        if candidate.is_file():
+            return candidate
+    return Path(__file__).resolve().parent / "rust-edition" / "research-lock.json"
+
+
+def rust_system_resources() -> Path:
+    """Prepared resources dir (<data>/.local/cxw-rust-system/<version>) or None.
+
+    2.23.11.4 prepared under minecraft-rust-edition/.local/horizon-client/;
+    reuse that when it exists so upgrading does not force a re-prepare."""
+    candidates = [
+        RUST_SYSTEM_DIR / ".local" / "cxw-rust-system" / RUST_GAME_VERSION,
+        LEGACY_RUST_DIR / ".local" / "horizon-client" / RUST_GAME_VERSION,
+    ]
+    for candidate in candidates:
+        if candidate.is_dir() and any(p.is_dir() for p in candidate.iterdir()):
+            return candidate
+    for base in (RUST_SYSTEM_DIR / ".local" / "cxw-rust-system",
+                 LEGACY_RUST_DIR / ".local" / "horizon-client"):
+        if base.is_dir():
+            children = [p for p in sorted(base.iterdir()) if p.is_dir()]
+            if children:
+                return children[0]
+    return None
+
+
 def rust_system_status(settings=None) -> dict:
     executable, source = _find_rust_system_executable(settings)
-    return {"installed": executable is not None, "executable": executable,
-            "version": config.APP_VERSION, "source": source}
+    return {"installed": executable is not None, "prepared": rust_system_resources() is not None,
+            "executable": executable, "version": config.APP_VERSION, "source": source}
 
 
 def _install_platform_rust_branding(branded_client: Path) -> None:
@@ -811,6 +860,183 @@ def _brand_rust_window_linux(pid: int) -> bool:
         return True
     except (OSError, subprocess.SubprocessError):
         return False
+
+
+def _rust_server_jar(mc_dir: Path, progress=None, cancel=None) -> Path:
+    """Ensure Minecraft 26.3 (own copy) + its server.jar exist under mc_dir."""
+    import minecraft_launcher_lib as mll
+    version_dir = Path(mc_dir) / "versions" / RUST_GAME_VERSION
+    version_json = version_dir / f"{RUST_GAME_VERSION}.json"
+    if not version_json.is_file():
+        if progress:
+            progress(0, 0, f"Menyiapkan Minecraft {RUST_GAME_VERSION} milikmu (sekali saja)…")
+        cb = {"setStatus": lambda t: progress and progress(0, 0, t),
+              "setMax": lambda m: None,
+              "setProgress": lambda v: None}
+        mll.install.install_minecraft_version(RUST_GAME_VERSION, str(mc_dir), callback=cb)
+    data = json.loads(version_json.read_text(encoding="utf-8"))
+    server_url = (((data.get("downloads") or {}).get("server") or {}).get("url") or "")
+    if not server_url:
+        raise RuntimeError("Version JSON Minecraft 26.3 tidak berisi URL server jar.")
+    server_jar = version_dir / "server.jar"
+    if not server_jar.is_file() or server_jar.stat().st_size == 0:
+        if progress:
+            progress(0, 0, "Mengunduh server jar Minecraft 26.3…")
+        with requests.get(server_url, stream=True, headers=HEADERS, timeout=60) as r:
+            r.raise_for_status()
+            with open(server_jar, "wb") as f:
+                for chunk in r.iter_content(1 << 16):
+                    if cancel is not None and cancel.is_set():
+                        raise JavaDownloadCancelled("Penyiapan Minecraft: Rust Edition dibatalkan.")
+                    f.write(chunk)
+    return server_jar
+
+
+def _sha1_of_file(path: Path) -> str:
+    digest = hashlib.sha1()
+    with open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _run_rust_command(cmd, cwd, env, cancel, log, tag) -> tuple:
+    """Run a CxW Rust System helper process, streaming lines to log; honours cancel."""
+    if log:
+        log(f"[rust-system] {' '.join(cmd)}")
+    proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    output_lines = []
+    try:
+        for line in proc.stdout:
+            if cancel is not None and cancel.is_set():
+                proc.terminate()
+                raise JavaDownloadCancelled("Penyiapan Minecraft: Rust Edition dibatalkan.")
+            output_lines.append(line.rstrip())
+            if log:
+                log(f"[{tag}] {line.rstrip()}")
+    finally:
+        proc.wait()
+    return proc.returncode, output_lines
+
+
+def _rust_research_lock(root: Path) -> dict:
+    try:
+        return json.loads((Path(root) / "research-lock.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _rust_apply_pinned_manifest(root: Path, progress=None) -> bool:
+    """Download Mojang's pinned 26.3 version JSON to <root>/.local/minecraft/26.3/manifest.json.
+
+    Needed when the version JSON our launcher downloaded is a Mojang-republished
+    variant the prepare step does not know yet (CxW-Rust-System-Prepare rejects it by
+    SHA-1; its own error message suggests exactly this fallback file)."""
+    lock = _rust_research_lock(root)
+    pinned = str((lock.get("minecraft") or {}).get("manifest_sha1") or "")
+    version = str((lock.get("minecraft") or {}).get("version") or RUST_GAME_VERSION)
+    if not pinned:
+        return False
+    url = f"https://piston-meta.mojang.com/v1/packages/{pinned}/{version}.json"
+    if progress:
+        progress(0, 0, "Mengunduh manifest resmi Minecraft 26.3 untuk Minecraft: Rust Edition…")
+    r = requests.get(url, headers=HEADERS, timeout=60)
+    r.raise_for_status()
+    if hashlib.sha1(r.content).hexdigest().lower() != pinned.lower():
+        raise RuntimeError("Manifest 26.3 terpaku tidak cocok dengan pin SHA-1-nya.")
+    dest = Path(root) / ".local" / "minecraft" / version / "manifest.json"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(r.content)
+    return True
+
+
+def _rust_apply_pinned_manifest_if_needed(root: Path, mc_dir: str, progress=None) -> bool:
+    lock = _rust_research_lock(root)
+    minecraft_lock = lock.get("minecraft") or {}
+    pinned = str(minecraft_lock.get("manifest_sha1") or "")
+    if not pinned:
+        return False
+    version = str(minecraft_lock.get("version") or RUST_GAME_VERSION)
+    accepted = {pinned.lower()} | {str(s).lower() for s in minecraft_lock.get("accepted_manifest_sha1", [])}
+    version_json = Path(mc_dir) / "versions" / version / f"{version}.json"
+    if version_json.is_file() and _sha1_of_file(version_json) in accepted:
+        return False
+    return _rust_apply_pinned_manifest(root, progress)
+
+
+def rust_system_session_for_account(account: dict, session_path: Path) -> Path:
+    """Write a CxW Rust System --session-file JSON for an already-validated CxW account.
+
+    Format per the CxW Rust System Launch API: {name, uuid, access_token[, user_type, xuid]}.
+    Ely.by accounts omit user_type (their token is verified by Ely.by auth
+    servers); Microsoft accounts use user_type "msa". The client reads the
+    file once and deletes it, so write it immediately before launching."""
+    session = {"name": account["username"],
+               "uuid": str(account["uuid"]).replace("-", ""),
+               "access_token": account["access_token"]}
+    if account.get("type") == "microsoft":
+        session["user_type"] = "msa"
+    session_path = Path(session_path)
+    session_path.parent.mkdir(parents=True, exist_ok=True)
+    session_path.write_text(json.dumps(session), encoding="utf-8")
+    if os.name != "nt":
+        try:
+            os.chmod(session_path, 0o600)
+        except OSError:
+            pass
+    return session_path
+
+
+def ensure_rust_system_prepared(mc_dir: str, progress=None, cancel=None, log=None) -> Path:
+    """Prepare CxW Rust System resources from the user's own Minecraft 26.3.
+
+    Uses the bundled CxW-Rust-System-Prepare binary with the research lock
+    copied into the per-user data folder, so all scratch/output lands in a
+    writable location. Handles Mojang's republished 26.3 version file via
+    the pinned-manifest fallback. Java 25 comes from resolve_java."""
+    resources = rust_system_resources()
+    if resources is not None:
+        return resources
+    prepare_exe = rust_system_prepare_executable()
+    if prepare_exe is None:
+        raise RuntimeError(
+            "Komponen CxW Rust System tidak ditemukan — instalasi launcher tidak lengkap. "
+            "Perbarui/perbaiki instalasi CxW Launcher.")
+    RUST_SYSTEM_DIR.mkdir(parents=True, exist_ok=True)
+    lock_source = rust_system_lock_source()
+    lock_dest = RUST_SYSTEM_DIR / "research-lock.json"
+    if lock_source.is_file() and not lock_dest.is_file():
+        shutil.copy2(lock_source, lock_dest)
+    if progress:
+        progress(0, 0, f"Menyiapkan Java {RUST_JAVA_MAJOR}…")
+    java_exe = resolve_java(RUST_JAVA_MAJOR, True, progress, cancel)
+    java_home = str(Path(java_exe).parent.parent)
+    server_jar = _rust_server_jar(Path(mc_dir), progress, cancel)
+    env = dict(os.environ)
+    env["JAVA_HOME"] = java_home
+    env["CXW_SERVER_JAR"] = str(server_jar)
+    env["CXW_MINECRAFT_DIR"] = str(mc_dir)
+    output = RUST_SYSTEM_DIR / ".local" / "cxw-rust-system" / RUST_GAME_VERSION
+    if progress:
+        progress(0, 0, "Menyiapkan resource CxW Rust System dari Minecraft 26.3 milikmu…")
+    cmd = [str(prepare_exe), "--prepare", "--server-jar", str(server_jar),
+           "--minecraft-dir", str(mc_dir), "--root", str(RUST_SYSTEM_DIR),
+           "--output", str(output)]
+    applied = _rust_apply_pinned_manifest_if_needed(RUST_SYSTEM_DIR, mc_dir, progress)
+    code, lines = _run_rust_command(cmd, prepare_exe.parent, env, cancel, log, "rust-prepare")
+    if code != 0 and not applied and "is not a 26.3 version file" in "\n".join(lines):
+        _rust_apply_pinned_manifest(RUST_SYSTEM_DIR, progress)
+        code, lines = _run_rust_command(cmd, prepare_exe.parent, env, cancel, log, "rust-prepare")
+    if code != 0:
+        tail = "\n".join(lines[-15:])
+        raise RuntimeError(
+            f"Penyiapan CxW Rust System gagal (kode {code}). Pastikan Minecraft {RUST_GAME_VERSION} "
+            f"milikmu sudah pernah dijalankan sekali dari launcher resmi.\n{tail}")
+    resources = rust_system_resources()
+    if resources is None:
+        raise RuntimeError("Penyiapan selesai tetapi folder resource tidak ditemukan.")
+    return resources
 
 
 # ------------------------------------------------------------ instalasi

@@ -3,7 +3,7 @@
 2.23.11.9
 
 _Download Now :_
-https://kurcaciyaha33-dot.github.io/CxW-Launcher/
+https://cocoxwho-thedev.github.io/CxW-Launcher/
 
 
 *Update :*

@@ -11,6 +11,7 @@ its own license.
 | numpy | BSD-3-Clause (with bundled MIT, 0BSD, Zlib, CC0-1.0 parts) | https://github.com/numpy/numpy |
 | Pillow (tools only, optional) | MIT-CMU (HPND) | https://github.com/python-pillow/Pillow |
 | Amethyst-Android / PojavLauncher (Android app) | LGPL-3.0 | https://github.com/PojavLauncherTeam/PojavLauncher |
+| ElyHorizon / Horizon (basis of CxW Rust System, bundled desktop binary) | LGPL-3.0 | https://github.com/kkerneldev/Elyhorizon |
 | Qt 6 (bundled through PyQt6) | LGPL-3.0 / GPL | https://www.qt.io/licensing |
 
 Notes:

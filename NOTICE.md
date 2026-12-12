@@ -11,6 +11,18 @@ This program is distributed in the hope that it will be useful, but WITHOUT ANY
 WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
 PARTICULAR PURPOSE. See the GNU General Public License for more details.
 
+## CxW Rust System component
+
+The desktop packages bundle CxW Rust System (`CxW-Rust-System` and
+`CxW-Rust-System-Prepare` binaries, built from the `rust-edition/` submodule:
+https://github.com/cocoxwho-thedev/CxW-Rust-System). That engine is based on
+ElyHorizon (https://github.com/kkerneldev/Elyhorizon), the Ely.by-enabled
+distribution of Horizon (https://github.com/horizon-rust/horizon), modified
+and rebranded as CxW Rust System. That component remains under the GNU Lesser
+General Public License v3.0, together with the copyright notices of its
+original authors (see the submodule's `LICENSE`, `NOTICE`, and
+`THIRD_PARTY_NOTICES.md`).
+
 ## Android component
 
 The Android app in `android/amethyst` is a fork of Amethyst-Android, which is
