@@ -206,8 +206,8 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Install Qt native image dependencies
-        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1
+      - name: Install Qt and CxW Rust System native build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libvulkan-dev libasound2-dev libudev-dev libssl-dev pkg-config
       - name: Build Linux packages
         shell: bash
         run: |
