@@ -8,7 +8,7 @@ from pathlib import Path
 
 APP_NAME = "CxW Launcher"
 APP_SUBTITLE = "by CoCo X Who"
-APP_VERSION = "2.23.11.9"
+APP_VERSION = "2.23.12.6"
 
 # CxW Rust System is CoCo X Who?'s native Rust voxel game system: one
 # native program, no JVM, no Java runtime, and no external game download.

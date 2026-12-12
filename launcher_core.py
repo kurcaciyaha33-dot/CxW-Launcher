@@ -467,6 +467,7 @@ def resolve_java(required: int, auto_download: bool = True, progress=None, cance
 WINDOWS_LAUNCHER_AUMID = "CoCoXWho.CxWLauncher"
 RUST_SYSTEM_REPO = "cocoxwho-thedev/CxW-Rust-System"
 RUST_SYSTEM_DIR = config.BASE_DIR / "cxw-rust-system"
+RUST_MINECRAFT_DIR = RUST_SYSTEM_DIR / "minecraft"
 LEGACY_RUST_DIR = config.BASE_DIR / "minecraft-rust-edition"
 RUST_SYSTEM_BINARY = "CxW-Rust-System.exe" if os.name == "nt" else "CxW-Rust-System"
 RUST_PREPARE_BINARY = "CxW-Rust-System-Prepare.exe" if os.name == "nt" else "CxW-Rust-System-Prepare"
@@ -862,18 +863,43 @@ def _brand_rust_window_linux(pid: int) -> bool:
         return False
 
 
-def _rust_server_jar(mc_dir: Path, progress=None, cancel=None) -> Path:
-    """Ensure Minecraft 26.3 (own copy) + its server.jar exist under mc_dir."""
+def _rust_ensure_minecraft_files(progress=None, cancel=None) -> Path:
+    """Download Minecraft 26.3 into CxW Rust System's managed folder and return its server jar.
+
+    CxW Launcher fetches the official 26.3 files itself (client jar, libraries
+    and assets, via minecraft-launcher-lib) into RUST_MINECRAFT_DIR, so
+    preparation works on Windows/Linux/macOS without the official launcher
+    ever having been run. Re-running only downloads what is missing."""
     import minecraft_launcher_lib as mll
-    version_dir = Path(mc_dir) / "versions" / RUST_GAME_VERSION
-    version_json = version_dir / f"{RUST_GAME_VERSION}.json"
-    if not version_json.is_file():
+
+    def _check_cancel():
+        if cancel is not None and cancel.is_set():
+            raise JavaDownloadCancelled("Penyiapan CxW Rust System dibatalkan.")
+
+    _check_cancel()
+    RUST_MINECRAFT_DIR.mkdir(parents=True, exist_ok=True)
+    state = {"done": 0, "max": 0}
+
+    def _set_status(text):
+        _check_cancel()
         if progress:
-            progress(0, 0, f"Menyiapkan Minecraft {RUST_GAME_VERSION} milikmu (sekali saja)…")
-        cb = {"setStatus": lambda t: progress and progress(0, 0, t),
-              "setMax": lambda m: None,
-              "setProgress": lambda v: None}
-        mll.install.install_minecraft_version(RUST_GAME_VERSION, str(mc_dir), callback=cb)
+            progress(0, 0, f"Mengunduh Minecraft {RUST_GAME_VERSION} untuk CxW Rust System: {text}")
+
+    def _set_max(total):
+        state["max"] = int(total or 0)
+
+    def _set_progress(done):
+        _check_cancel()
+        state["done"] = int(done or 0)
+        if progress:
+            progress(state["done"], state["max"],
+                     f"Mengunduh file Minecraft {RUST_GAME_VERSION} (sekali saja)…")
+
+    cb = {"setStatus": _set_status, "setMax": _set_max, "setProgress": _set_progress}
+    mll.install.install_minecraft_version(RUST_GAME_VERSION, str(RUST_MINECRAFT_DIR), callback=cb)
+    _check_cancel()
+    version_dir = RUST_MINECRAFT_DIR / "versions" / RUST_GAME_VERSION
+    version_json = version_dir / f"{RUST_GAME_VERSION}.json"
     data = json.loads(version_json.read_text(encoding="utf-8"))
     server_url = (((data.get("downloads") or {}).get("server") or {}).get("url") or "")
     if not server_url:
@@ -887,7 +913,9 @@ def _rust_server_jar(mc_dir: Path, progress=None, cancel=None) -> Path:
             with open(server_jar, "wb") as f:
                 for chunk in r.iter_content(1 << 16):
                     if cancel is not None and cancel.is_set():
-                        raise JavaDownloadCancelled("Penyiapan Minecraft: Rust Edition dibatalkan.")
+                        f.close()
+                        server_jar.unlink(missing_ok=True)
+                        raise JavaDownloadCancelled("Penyiapan CxW Rust System dibatalkan.")
                     f.write(chunk)
     return server_jar
 
@@ -988,13 +1016,17 @@ def rust_system_session_for_account(account: dict, session_path: Path) -> Path:
     return session_path
 
 
-def ensure_rust_system_prepared(mc_dir: str, progress=None, cancel=None, log=None) -> Path:
-    """Prepare CxW Rust System resources from the user's own Minecraft 26.3.
+def ensure_rust_system_prepared(mc_dir: str = "", progress=None, cancel=None, log=None) -> Path:
+    """Prepare CxW Rust System resources, downloading Minecraft 26.3 files itself.
 
-    Uses the bundled CxW-Rust-System-Prepare binary with the research lock
-    copied into the per-user data folder, so all scratch/output lands in a
-    writable location. Handles Mojang's republished 26.3 version file via
-    the pinned-manifest fallback. Java 25 comes from resolve_java."""
+    No official launcher run is required on any desktop OS: the official
+    26.3 files are downloaded into CxW Rust System's managed folder
+    (RUST_MINECRAFT_DIR), then the bundled CxW-Rust-System-Prepare binary
+    prepares resources from them (research lock copied into the writable
+    per-user data folder; Mojang's republished 26.3 version file handled
+    via the pinned-manifest fallback; Java 25 via resolve_java). The
+    mc_dir argument is accepted for call-site compatibility and ignored.
+    Resources prepared by 2.23.11.4 are reused when present."""
     resources = rust_system_resources()
     if resources is not None:
         return resources
@@ -1012,18 +1044,18 @@ def ensure_rust_system_prepared(mc_dir: str, progress=None, cancel=None, log=Non
         progress(0, 0, f"Menyiapkan Java {RUST_JAVA_MAJOR}…")
     java_exe = resolve_java(RUST_JAVA_MAJOR, True, progress, cancel)
     java_home = str(Path(java_exe).parent.parent)
-    server_jar = _rust_server_jar(Path(mc_dir), progress, cancel)
+    server_jar = _rust_ensure_minecraft_files(progress, cancel)
     env = dict(os.environ)
     env["JAVA_HOME"] = java_home
     env["CXW_SERVER_JAR"] = str(server_jar)
-    env["CXW_MINECRAFT_DIR"] = str(mc_dir)
+    env["CXW_MINECRAFT_DIR"] = str(RUST_MINECRAFT_DIR)
     output = RUST_SYSTEM_DIR / ".local" / "cxw-rust-system" / RUST_GAME_VERSION
     if progress:
-        progress(0, 0, "Menyiapkan resource CxW Rust System dari Minecraft 26.3 milikmu…")
+        progress(0, 0, "Menyiapkan resource CxW Rust System dari file Minecraft 26.3…")
     cmd = [str(prepare_exe), "--prepare", "--server-jar", str(server_jar),
-           "--minecraft-dir", str(mc_dir), "--root", str(RUST_SYSTEM_DIR),
+           "--minecraft-dir", str(RUST_MINECRAFT_DIR), "--root", str(RUST_SYSTEM_DIR),
            "--output", str(output)]
-    applied = _rust_apply_pinned_manifest_if_needed(RUST_SYSTEM_DIR, mc_dir, progress)
+    applied = _rust_apply_pinned_manifest_if_needed(RUST_SYSTEM_DIR, str(RUST_MINECRAFT_DIR), progress)
     code, lines = _run_rust_command(cmd, prepare_exe.parent, env, cancel, log, "rust-prepare")
     if code != 0 and not applied and "is not a 26.3 version file" in "\n".join(lines):
         _rust_apply_pinned_manifest(RUST_SYSTEM_DIR, progress)
@@ -1031,8 +1063,8 @@ def ensure_rust_system_prepared(mc_dir: str, progress=None, cancel=None, log=Non
     if code != 0:
         tail = "\n".join(lines[-15:])
         raise RuntimeError(
-            f"Penyiapan CxW Rust System gagal (kode {code}). Pastikan Minecraft {RUST_GAME_VERSION} "
-            f"milikmu sudah pernah dijalankan sekali dari launcher resmi.\n{tail}")
+            f"Penyiapan CxW Rust System gagal (kode {code}). Pastikan koneksi internet tersedia "
+            f"untuk mengunduh file Minecraft {RUST_GAME_VERSION} resmi (sekali saja).\n{tail}")
     resources = rust_system_resources()
     if resources is None:
         raise RuntimeError("Penyiapan selesai tetapi folder resource tidak ditemukan.")

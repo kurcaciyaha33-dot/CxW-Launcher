@@ -3236,7 +3236,7 @@ class RustEditionTab(QWidget):
         self.folder_btn = QPushButton("Buka folder"); self.folder_btn.setObjectName("ghost")
         self.folder_btn.clicked.connect(self._open_folder)
         self.prepare_btn = QPushButton("Siapkan resource…"); self.prepare_btn.setObjectName("ghost")
-        self.prepare_btn.setToolTip("Siapkan resource CxW Rust System dari salinan Minecraft: Java Edition 26.3 milikmu (sekali saja; Java 25 diunduh otomatis bila belum ada).")
+        self.prepare_btn.setToolTip("Siapkan CxW Rust System: file resmi Minecraft: Java Edition 26.3 diunduh otomatis ke folder terkelola CxW (sekali saja, tanpa launcher resmi; Java 25 ikut disiapkan bila belum ada).")
         self.prepare_btn.clicked.connect(self._prepare_or_cancel)
         right_row.addStretch(1); right_row.addWidget(self.folder_btn); right_row.addWidget(self.prepare_btn); right_row.addWidget(self.github_btn)
         row.setColumnStretch(0, 1); row.setColumnStretch(2, 1)
@@ -3244,7 +3244,7 @@ class RustEditionTab(QWidget):
         row.addWidget(right, 0, 2)
         v.addWidget(bar)
 
-        note = QLabel("CxW Rust System adalah Minecraft: Java Edition 26.3 yang ditulis ulang dalam Rust (basis ElyHorizon — distribusi Horizon dengan login Ely.by), dibangun dari source dan direbrand 100% menjadi CxW Rust System oleh CoCo X Who. Binary-nya dibundel native di dalam paket CxW Launcher, jadi tidak ada unduhan game eksternal: tekan Play dan resource disiapkan sekali saja dari salinan Minecraft: Java Edition 26.3 milikmu sendiri (pernah dijalankan sekali; Java 25 diunduh otomatis bila belum ada). Akun aktif CxW (Ely.by/Microsoft/Offline) diteruskan ke game lewat session-file. Engine yang sama juga dirilis standalone di github.com/cocoxwho-thedev/CxW-Rust-System. Bukan produk resmi Mojang/Microsoft.")
+        note = QLabel("CxW Rust System adalah Minecraft: Java Edition 26.3 yang ditulis ulang dalam Rust (basis ElyHorizon — distribusi Horizon dengan login Ely.by), dibangun dari source dan direbrand 100% menjadi CxW Rust System oleh CoCo X Who. Binary-nya dibundel native di dalam paket CxW Launcher, jadi tidak ada unduhan game eksternal: tekan Play dan resource disiapkan sekali saja: file resmi Minecraft: Java Edition 26.3 diunduh otomatis ke folder terkelola CxW Rust System di Windows, Linux, dan macOS — tanpa perlu pernah menjalankan launcher resmi (Java 25 ikut disiapkan bila belum ada). Akun aktif CxW (Ely.by/Microsoft/Offline) diteruskan ke game lewat session-file. Engine yang sama juga dirilis standalone di github.com/cocoxwho-thedev/CxW-Rust-System. Bukan produk resmi Mojang/Microsoft.")
         note.setObjectName("subtle"); note.setWordWrap(True); note.setContentsMargins(28, 24, 28, 24)
         v.addWidget(note); v.addStretch(1)
         layout = QVBoxLayout(self); layout.setContentsMargins(0, 0, 0, 0)
@@ -3279,7 +3279,7 @@ class RustEditionTab(QWidget):
             self.play.setText("Not available")
             self.prepare_btn.setText("Siapkan resource…")
         elif not status["prepared"]:
-            self.status.setText("Terbundel native — tekan Play untuk menyiapkan dari Minecraft 26.3 milikmu (Java 25 otomatis, sekali saja).")
+            self.status.setText("Terbundel native — tekan Play untuk menyiapkan (file 26.3 diunduh otomatis ke folder terkelola CxW, sekali saja).")
             self.play.setEnabled(True)
             self.play.setText("Play")
             self.prepare_btn.setText("Siapkan resource…")
