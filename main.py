@@ -396,8 +396,8 @@ class Ctx(QObject):
 HOME_BANNER_SLIDES = [
     ("Minecraft: Java Edition", "wallp/java.png",
      "Create an installation, choose a version, and jump back into your worlds."),
-    ("Minecraft: Rust Edition", "wallp/rust.png",
-     "Minecraft 26.3 rewritten in Rust — download the native build and play."),
+    ("CxW Rust System", "wallp/rust.png",
+     "Native Rust voxel system embedded in CxW Launcher — press Play, no JVM."),
     ("Minecraft for Windows", "wallp/bedrock.png",
      "Launched through the official app when it is installed."),
     ("Minecraft Dungeons II", "wallp/dungeons2.png",
@@ -1429,7 +1429,7 @@ class PlayTab(QWidget):
             iv = QVBoxLayout(included); iv.setContentsMargins(16, 12, 16, 12); iv.setSpacing(6)
             inc_title = QLabel("CxW Launcher"); inc_title.setObjectName("newsTitle")
             inc_body = QLabel("What's included:\n• Minecraft: Java Edition installs\n"
-                              "• Minecraft: Rust Edition — no JVM\n• Microsoft, Ely.by & offline accounts")
+                              "• CxW Rust System — native, no JVM\n• Microsoft, Ely.by & offline accounts")
             inc_body.setObjectName("subtle"); inc_body.setWordWrap(True)
             iv.addWidget(inc_title); iv.addWidget(inc_body)
             il.addWidget(platforms, 1); il.addWidget(included, 0, Qt.AlignmentFlag.AlignTop)
@@ -3149,52 +3149,23 @@ class ExternalEditionTab(QWidget):
         layout.addWidget(scroll_wrap(inner), 1)
 
 
-class HorizonWorker(QThread):
-    """Download + prepare Minecraft: Rust Edition (Horizon) di background."""
-    progress = pyqtSignal(int, int, str)
-    log_line = pyqtSignal(str)
-    done = pyqtSignal(object)
-    failed = pyqtSignal(str)
-    cancelled = pyqtSignal()
-
-    def __init__(self, mc_dir, full_download, parent=None):
-        super().__init__(parent)
-        self.mc_dir = mc_dir
-        self.full_download = full_download
-        self.cancel_event = threading.Event()
-
-    def run(self):
-        def prog(done, total, text=""):
-            self.progress.emit(int(done), int(total), str(text))
-        try:
-            info = {}
-            if self.full_download:
-                info = launcher_core.download_horizon(prog, self.cancel_event)
-            launcher_core.ensure_horizon_prepared(self.mc_dir, prog, self.cancel_event, self.log_line.emit)
-            self.done.emit(info)
-        except launcher_core.JavaDownloadCancelled:
-            self.cancelled.emit()
-        except Exception as e:  # noqa: BLE001
-            self.failed.emit(str(e) or e.__class__.__name__)
-
-
 class RustEditionTab(QWidget):
-    """Minecraft: Rust Edition (Horizon) — download the official game archive
-    from Horizon's GitHub releases, prepare it from the user's own Minecraft
-    26.3 copy, and run horizon-client directly (no Horizon launcher, no JVM)."""
+    """CxW Rust System — the native Rust voxel game system embedded in
+    CxW Launcher. The engine binary is bundled beside the launcher
+    executable (and also released standalone from the CxW-Rust-System
+    repository); Play launches it directly — no download, no JVM, no
+    external game files."""
     def __init__(self, ctx):
         super().__init__()
         self.ctx = ctx
         self._rust_process = None
-        self._worker = None
-        self._launch_after = False
         self._rust_branded = False
-        self._rust_log_path = Path(config.BASE_DIR) / "rust-edition.log"
+        self._rust_log_path = Path(config.BASE_DIR) / "cxw-rust-system.log"
         self._rust_monitor = QTimer(self)
         self._rust_monitor.setInterval(300)
         self._rust_monitor.timeout.connect(self._check_rust_process)
         inner = QWidget(); v = QVBoxLayout(inner); v.setContentsMargins(0, 0, 0, 0); v.setSpacing(0)
-        hero = HeroBanner("MINECRAFT: RUST EDITION", launcher_hero_height())
+        hero = HeroBanner("CXW RUST SYSTEM", launcher_hero_height())
         hero.set_pixmap(QPixmap(config.resource_path(EDITION_BANNERS["rust"])))
         showcase = QWidget(); showcase_lay = QGridLayout(showcase)
         showcase_lay.setContentsMargins(0, 0, 0, 0); showcase_lay.setSpacing(0)
@@ -3203,9 +3174,9 @@ class RustEditionTab(QWidget):
         promo.setFrameShape(QFrame.Shape.StyledPanel)
         promo.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         pv = QVBoxLayout(promo); pv.setContentsMargins(22, 20, 22, 18); pv.setSpacing(10)
-        promo_label = QLabel("MINECRAFT: RUST EDITION"); promo_label.setObjectName("promoEyebrow")
-        promo_title = QLabel("Rewritten in Rust"); promo_title.setObjectName("h2"); promo_title.setWordWrap(True)
-        promo_detail = QLabel("Minecraft 26.3 rewritten in Rust — one native executable, no JVM.")
+        promo_label = QLabel("CXW RUST SYSTEM"); promo_label.setObjectName("promoEyebrow")
+        promo_title = QLabel("Native Rust, embedded"); promo_title.setObjectName("h2"); promo_title.setWordWrap(True)
+        promo_detail = QLabel("Game voxel native dalam Rust — tertanam langsung di CxW Launcher, tanpa JVM dan tanpa unduhan eksternal.")
         promo_detail.setObjectName("subtle"); promo_detail.setWordWrap(True)
         pv.addWidget(promo_label); pv.addWidget(promo_title); pv.addWidget(promo_detail)
         overlay = QWidget()
@@ -3216,7 +3187,7 @@ class RustEditionTab(QWidget):
 
         bar = QWidget(); bar.setObjectName("playBar")
         row = QGridLayout(bar); row.setContentsMargins(24, 12, 24, 12); row.setHorizontalSpacing(14)
-        logo = QLabel(); logo.setPixmap(instance_qicon("grass_block").pixmap(48, 48))
+        logo = QLabel(); logo.setPixmap(QPixmap(config.resource_path(os.path.join("assets", "cxw_rust_system.png"))).scaled(48, 48, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
         info = QVBoxLayout()
         title = QLabel(config.JAVA_RUST_REWRITE_NAME); title.setObjectName("h2"); title.setWordWrap(True)
         self.status = QLabel(""); self.status.setObjectName("subtle")
@@ -3230,19 +3201,18 @@ class RustEditionTab(QWidget):
         left.setMinimumWidth(250)
         right = QWidget(); right.setMinimumWidth(250)
         right_row = QHBoxLayout(right); right_row.setContentsMargins(0, 0, 0, 0); right_row.setSpacing(8)
-        self.download_btn = QPushButton("Unduh Minecraft: Rust Edition…"); self.download_btn.setObjectName("ghost")
-        self.download_btn.setToolTip("Unduh Minecraft: Rust Edition resmi dari GitHub, verifikasi SHA-256, lalu siapkan dari Minecraft 26.3 milikmu.")
-        self.download_btn.clicked.connect(self._download_or_cancel)
-        folder_btn = QPushButton("Buka folder"); folder_btn.setObjectName("ghost")
-        folder_btn.setToolTip(str(launcher_core.HORIZON_DIR))
-        folder_btn.clicked.connect(lambda: open_folder(launcher_core.HORIZON_DIR))
-        right_row.addStretch(1); right_row.addWidget(folder_btn); right_row.addWidget(self.download_btn)
+        self.github_btn = QPushButton("GitHub CxW Rust System ↗"); self.github_btn.setObjectName("ghost")
+        self.github_btn.setToolTip(f"https://github.com/{launcher_core.RUST_SYSTEM_REPO} — sumber & rilis standalone CxW Rust System")
+        self.github_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(f"https://github.com/{launcher_core.RUST_SYSTEM_REPO}")))
+        self.folder_btn = QPushButton("Buka folder"); self.folder_btn.setObjectName("ghost")
+        self.folder_btn.clicked.connect(self._open_folder)
+        right_row.addStretch(1); right_row.addWidget(self.folder_btn); right_row.addWidget(self.github_btn)
         row.setColumnStretch(0, 1); row.setColumnStretch(2, 1)
         row.addWidget(left, 0, 0); row.addWidget(self.play, 0, 1, Qt.AlignmentFlag.AlignCenter)
         row.addWidget(right, 0, 2)
         v.addWidget(bar)
 
-        note = QLabel("Minecraft: Rust Edition adalah Minecraft 26.3 yang ditulis ulang dalam Rust — satu executable native, tanpa JVM. CxW mengunduh build resminya dari GitHub Releases, memverifikasi SHA-256, lalu menyiapkan resource dari salinan Minecraft: Java Edition 26.3 milikmu sendiri (pernah dijalankan sekali; Java 25 diunduh otomatis bila belum ada). Akun aktif CxW (Ely.by/Microsoft/Offline) diteruskan ke game lewat session-file. Bukan produk resmi Mojang/Microsoft.")
+        note = QLabel("CxW Rust System adalah sistem game voxel native yang ditulis dalam Rust oleh CoCo X Who — satu program native tanpa JVM dan tanpa runtime Java. Di CxW Launcher ia tertanam langsung: binary-nya dibundel di samping executable launcher pada paket desktop resmi, jadi Play menjalankannya seketika tanpa unduhan apa pun. Engine yang sama juga dirilis standalone di github.com/cocoxwho-thedev/CxW-Rust-System, dan dunia tersimpan dari kedua bentuk berbagi folder saves yang sama. Ini game voxel orisinal clean-room (bukan Minecraft dan tidak kompatibel dengan dunia/aset Minecraft); bukan produk resmi Mojang/Microsoft.")
         note.setObjectName("subtle"); note.setWordWrap(True); note.setContentsMargins(28, 24, 28, 24)
         v.addWidget(note); v.addStretch(1)
         layout = QVBoxLayout(self); layout.setContentsMargins(0, 0, 0, 0)
@@ -3250,150 +3220,69 @@ class RustEditionTab(QWidget):
         self._refresh_status()
 
     def _executable(self):
-        return launcher_core.horizon_executable()
+        return launcher_core.rust_system_executable(self.ctx.settings)
+
+    def _open_folder(self):
+        executable = self._executable()
+        folder = executable.parent if executable is not None else launcher_core.RUST_SYSTEM_DIR
+        open_folder(folder)
 
     def _refresh_status(self):
-        if getattr(self, "_worker", None) is not None and self._worker.isRunning():
-            return
         try:
-            executable = self._executable()
-            runnable = executable is not None and (os.name == "nt" or os.access(executable, os.X_OK))
-            status = launcher_core.horizon_status()
+            status = launcher_core.rust_system_status(self.ctx.settings)
+            executable = status["executable"]
         except Exception:  # noqa: BLE001 - status pemeriksaan tidak boleh menggagalkan startup
-            self.status.setText("Minecraft: Rust Edition belum siap diperiksa.")
+            self.status.setText("CxW Rust System belum siap diperiksa.")
             self.play.setEnabled(False)
             self.play.setText("Not available")
             return
-        raw_version = str(status.get("version") or "")
-        # Tag rilis bisa berawalan nama distribusi; tampilkan hanya nomor versinya.
-        display_version = raw_version.removeprefix("elyhorizon-")
-        version = f" {display_version}" if display_version else ""
-        # Play is enabled when the client exists (Play then prepares if needed)
-        # or when it does not (Play downloads first), except on unsupported platforms.
-        supported = bool(launcher_core.horizon_asset_name() or launcher_core.elyhorizon_asset_suffix())
-        self.play.setEnabled(supported)
-        if not supported:
-            self.status.setText("Build Minecraft: Rust Edition belum tersedia untuk platform ini.")
-            self.download_btn.setText("Buka GitHub Releases…")
-        elif executable is None:
-            self.status.setText("Minecraft: Rust Edition belum diunduh. Tekan Play atau Unduh untuk mengambil build resmi dari GitHub.")
-            self.download_btn.setText("Unduh Minecraft: Rust Edition…")
-        elif not status["prepared"]:
-            self.status.setText(f"Terunduh{version} — tekan Play untuk menyiapkan dari Minecraft 26.3 milikmu (Java 25 otomatis).")
-            self.download_btn.setText("Perbarui dari GitHub…")
-        elif runnable:
-            self.status.setText(f"Siap dijalankan{version} · Minecraft 26.3 ditulis ulang dalam Rust · tanpa JVM")
-            self.download_btn.setText("Perbarui dari GitHub…")
-        else:
-            self.status.setText("Executable Minecraft: Rust Edition tidak ditandai dapat dijalankan.")
-            self.download_btn.setText("Perbarui dari GitHub…")
+        runnable = executable is not None and (os.name == "nt" or os.access(executable, os.X_OK))
+        self.folder_btn.setToolTip(str(executable.parent) if executable else str(launcher_core.RUST_SYSTEM_DIR))
         self.status.setToolTip(str(executable) if executable else "")
-        self.play.setText("Play" if supported else "Not available")
-
-    def _download_or_cancel(self):
-        if getattr(self, "_worker", None) is not None and self._worker.isRunning():
-            self._worker.cancel_event.set()
-            self.status.setText("Membatalkan unduhan…")
-            return
-        if not launcher_core.horizon_asset_name() and not launcher_core.elyhorizon_asset_suffix():
-            QDesktopServices.openUrl(QUrl(f"https://github.com/{launcher_core.ELYHORIZON_REPO}/releases"))
-            return
-        self._start_download(full=self._executable() is None, launch_after=True)
-
-    def _start_download(self, full=True, launch_after=False):
-        if getattr(self, "_worker", None) is not None and self._worker.isRunning():
-            return
-        self._launch_after = launch_after
-        self.play.setEnabled(False)
-        self.download_btn.setText("Batalkan unduhan")
-        self.status.setText("Mengunduh Minecraft: Rust Edition…")
-        self._worker = HorizonWorker(self.ctx.settings.minecraft_dir, full, self)
-        self._worker.progress.connect(self._on_horizon_progress)
-        self._worker.log_line.connect(self.ctx.log.emit)
-        self._worker.done.connect(self._on_horizon_done)
-        self._worker.failed.connect(self._on_horizon_failed)
-        self._worker.cancelled.connect(self._on_horizon_cancelled)
-        self._worker.start()
-
-    def _on_horizon_progress(self, done, total, text):
-        if text:
-            self.status.setText(text)
-        if total > 0:
-            self.ctx.report_activity("horizon", config.JAVA_RUST_REWRITE_NAME, text, done, total)
-
-    def _on_horizon_done(self, _info):
-        self.ctx.finish_activity("horizon", "Minecraft: Rust Edition siap.")
-        self._worker = None
-        self._refresh_status()
-        self.ctx.log.emit("[rust-edition] Horizon terunduh dan disiapkan.")
-        if getattr(self, "_launch_after", False):
-            self._launch_after = False
-            self._play()
-
-    def _on_horizon_failed(self, message):
-        self.ctx.finish_activity("horizon", f"Gagal: {message}")
-        self._worker = None
-        self.status.setText(f"Gagal menyiapkan Minecraft: Rust Edition: {message}")
-        self._refresh_status()
-        QMessageBox.warning(self, config.JAVA_RUST_REWRITE_NAME, message)
-
-    def _on_horizon_cancelled(self):
-        self.ctx.finish_activity("horizon", "Dibatalkan.")
-        self._worker = None
-        self._launch_after = False
-        self.status.setText("Unduhan/penyiapan dibatalkan.")
-        self._refresh_status()
+        if executable is None:
+            self.status.setText(
+                "CxW Rust System belum ditemukan di instalasi ini. Unduh build standalone dari "
+                "GitHub CxW-Rust-System, atau build dari source (cargo build --release di folder rust-edition).")
+            self.play.setEnabled(False)
+            self.play.setText("Not available")
+        elif runnable:
+            source_labels = {
+                "bundled": "tertanam native di CxW Launcher",
+                "source": "build source lokal (rust-edition/target/release)",
+                "override": "path manual dari Settings",
+                "data": "salinan lokal",
+            }
+            label = source_labels.get(status.get("source", ""), "siap")
+            self.status.setText(f"Siap dijalankan · {label} · v{config.APP_VERSION} · tanpa JVM")
+            self.play.setEnabled(True)
+            self.play.setText("Play")
+        else:
+            self.status.setText("Executable CxW Rust System tidak ditandai dapat dijalankan.")
+            self.play.setEnabled(False)
+            self.play.setText("Not available")
 
     def _play(self):
-        if getattr(self, "_worker", None) is not None and self._worker.isRunning():
-            return
         if self._rust_process is not None and self._rust_process.poll() is None:
-            self.status.setText("Game Rust Edition sedang berjalan.")
+            self.status.setText("CxW Rust System sedang berjalan.")
             return
         executable = self._executable()
-        resources = launcher_core.horizon_resources()
-        if executable is None or resources is None:
-            # Belum terunduh / belum disiapkan: unduh Horizon lalu siapkan, lalu jalankan.
-            if launcher_core.horizon_asset_name() or launcher_core.elyhorizon_asset_suffix():
-                self._start_download(full=executable is None, launch_after=True)
-            else:
-                self._refresh_status()
+        if executable is None:
+            self._refresh_status()
+            QMessageBox.warning(
+                self, config.JAVA_RUST_REWRITE_NAME,
+                "CxW Rust System belum tersedia di instalasi ini.\n\n"
+                "Paket resmi CxW Launcher sudah membundelnya — perbarui CxW Launcher, unduh build "
+                "standalone dari GitHub CxW-Rust-System, atau build dari source dengan "
+                "cargo build --release di folder rust-edition.")
             return
         if os.name != "nt" and not os.access(executable, os.X_OK):
-            self._refresh_status()
-            return
-        acc = self.ctx.accounts.active
-        if acc and acc.get("type") in ("elyby", "microsoft"):
-            # Validasi/refresh sesi dulu (background), lalu serahkan ke client
-            # lewat --session-file (format Launch API; Ely.by didukung client
-            # yang diunduh). Token tidak pernah lewat command line.
-            self.play.setEnabled(False)
-            self.status.setText("Memvalidasi sesi akun…")
-            session_path = launcher_core.HORIZON_DIR / "horizon-session.json"
-
-            def _make_session():
-                self.ctx.accounts.ensure_valid(acc, config.AZURE_CLIENT_ID)
-                return launcher_core.horizon_session_for_account(acc, session_path)
-
-            def _launch_with_session(p):
-                command, cwd = launcher_core.rust_launch_command(
-                    executable, ["--resources", str(resources), "--session-file", str(p)])
-                self._launch_client(command, cwd)
-
-            run_async(_make_session, _launch_with_session, self._on_session_failed)
-            return
-        args = ["--resources", str(resources)]
-        if acc and acc.get("type") == "offline":
-            args += ["--name", acc["username"]]
-        command, cwd = launcher_core.rust_launch_command(executable, args)
+            try:
+                os.chmod(executable, 0o755)
+            except OSError:
+                self._refresh_status()
+                return
+        command, cwd = launcher_core.rust_launch_command(executable, [])
         self._launch_client(command, cwd)
-
-    def _on_session_failed(self, message):
-        self.status.setText(f"Sesi akun gagal divalidasi: {message}")
-        self.ctx.log.emit(f"[rust-edition] session failed: {message}")
-        QMessageBox.warning(self, config.JAVA_RUST_REWRITE_NAME,
-                            f"Sesi akun gagal divalidasi:\n{message}")
-        self._refresh_status()
 
     def _launch_client(self, command, cwd=None):
         executable = Path(command[0])
@@ -3406,8 +3295,8 @@ class RustEditionTab(QWidget):
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                     close_fds=True,
                 )
-            self.status.setText("Starting Minecraft: Rust Edition…")
-            self.ctx.log.emit(f"[rust-edition] started pid={self._rust_process.pid}: {executable}")
+            self.status.setText("Starting CxW Rust System…")
+            self.ctx.log.emit(f"[rust-system] started pid={self._rust_process.pid}: {executable}")
             self._rust_branded = False
             self._rust_monitor.start()
         except OSError as exc:
@@ -3426,28 +3315,29 @@ class RustEditionTab(QWidget):
         if exit_code is None:
             if not self._rust_branded and launcher_core.brand_rust_window(process.pid):
                 self._rust_branded = True
-                self.ctx.log.emit("[rust-edition] jendela game diberi merek CxW Rust System")
+                self.ctx.log.emit("[rust-system] jendela game diberi merek CxW Rust System")
             return
 
         self._rust_monitor.stop()
         self._rust_process = None
         self._refresh_status()
         if exit_code == 0:
-            self.ctx.log.emit("[rust-edition] game closed normally")
+            self.ctx.log.emit("[rust-system] game closed normally")
             return
 
         try:
             output = self._rust_log_path.read_text(encoding="utf-8", errors="replace").strip()
         except OSError as exc:
-            output = f"Could not read the Rust game log: {exc}"
+            output = f"Could not read the CxW Rust System log: {exc}"
         detail = output[-3000:] if output else "The game exited without writing diagnostic output."
         self.status.setText(f"Native game exited with code {exit_code}. See the game output log.")
-        self.ctx.log.emit(f"[rust-edition] exit={exit_code}; log={self._rust_log_path}")
+        self.ctx.log.emit(f"[rust-system] exit={exit_code}; log={self._rust_log_path}")
         QMessageBox.warning(
             self, f"{config.JAVA_RUST_REWRITE_NAME} could not start",
             f"The native game exited with code {exit_code}.\n\n"
             f"Game log: {self._rust_log_path}\n\n{detail}",
         )
+
 
 class SplashScreen(QWidget):
     def __init__(self):
@@ -3606,7 +3496,7 @@ class MainWindow(QMainWindow):
         self.java.add_tab("Patch Notes", PatchNotesTab("javaPatchNotes.json"))
         self.java.add_tab("Mods", ModsTab(ctx))
 
-        self.rust = EditionPage("MINECRAFT: RUST EDITION", ui_styles.GREEN_LIGHT)
+        self.rust = EditionPage("CXW RUST SYSTEM", ui_styles.GREEN_LIGHT)
         self.rust.add_tab("Play", RustEditionTab(ctx))
 
         self.bedrock = EditionPage("MINECRAFT FOR WINDOWS", ui_styles.GREEN_LIGHT)
@@ -3699,7 +3589,7 @@ class MainWindow(QMainWindow):
 
         def nav_btn(text, ic, idx, checked=False, tip=None):
             b = QPushButton("  " + text.upper()); b.setObjectName("sideBtn"); b.setCheckable(True)
-            if ic in {"home", "cube", "windows", "dungeons", "dungeons2", "legends", "news", "settings", "log"}:
+            if ic in {"home", "cube", "windows", "dungeons", "dungeons2", "legends", "news", "settings", "log", "rust"}:
                 b.setIcon(icon(ic))
             else:
                 b.setIcon(instance_qicon(ic))
@@ -3712,8 +3602,8 @@ class MainWindow(QMainWindow):
             self.nav_buttons.append((b, text))
         nav_btn("Home", "home", 0, True)
         nav_btn("MINECRAFT:\nJava Edition", "grass_block", 1)
-        nav_btn("Minecraft:\nRust Edition", "grass_block", 9,
-                tip=f"{config.JAVA_RUST_REWRITE_NAME} — Minecraft 26.3 rewritten in Rust, no JVM required")
+        nav_btn("CxW\nRust System", "rust", 9,
+                tip=f"{config.JAVA_RUST_REWRITE_NAME} — native Rust voxel system embedded in CxW Launcher, no JVM required")
         nav_btn("Minecraft for\nWindows", "dirt", 2)
         nav_btn("Minecraft\nDungeons II", "dungeons2", 3)
         nav_btn("Minecraft\nDungeons", "dungeons", 4)

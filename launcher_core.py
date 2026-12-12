@@ -2,7 +2,6 @@
 import hashlib
 import json
 import plistlib
-from datetime import datetime, timezone
 import os
 import platform
 import re
@@ -449,80 +448,103 @@ def resolve_java(required: int, auto_download: bool = True, progress=None, cance
     raise RuntimeError(" ".join(reasons))
 
 
-# ------------------------------------------------------------ Minecraft: Rust Edition (Horizon)
+# ------------------------------------------------------------ CxW Rust System
+# CxW Rust System is CoCo X Who?'s native Rust voxel game system
+# (github.com/cocoxwho-thedev/CxW-Rust-System): one native program, no JVM
+# and no Java runtime. It is bundled beside the CxW Launcher executable in
+# every desktop package (Windows, Linux, macOS) and launched directly from
+# the launcher's CxW Rust System page — no download and no external game
+# files. The same engine also ships as a standalone release from its own
+# repository. Worlds saved by either form share one saves folder; builds
+# before the rename used the minecraft-rust-edition data folder, which is
+# still honoured below so existing saves keep working.
 # Windows AppUserModelID of the launcher itself (set at startup in main.py);
 # the Rust game window gets the same ID so Windows groups it under the
-# CxW Launcher taskbar button instead of a separate "horizon-client" button.
+# CxW Launcher taskbar button instead of a separate game button.
 WINDOWS_LAUNCHER_AUMID = "CoCoXWho.CxWLauncher"
-HORIZON_REPO = "horizon-rust/horizon"
-HORIZON_DIR = config.BASE_DIR / "minecraft-rust-edition"
-HORIZON_GAME_VERSION = "26.3"
-HORIZON_JAVA_MAJOR = 25
+RUST_SYSTEM_REPO = "cocoxwho-thedev/CxW-Rust-System"
+RUST_SYSTEM_DIR = config.BASE_DIR / "cxw-rust-system"
+LEGACY_RUST_DIR = config.BASE_DIR / "minecraft-rust-edition"
+RUST_SYSTEM_BINARY = "CxW-Rust-System.exe" if os.name == "nt" else "CxW-Rust-System"
+_LEGACY_RUST_BINARIES = ("cxw-minecraft-rust-edition.exe", "cxw-minecraft-rust-edition")
+_RUST_BINARY_NAMES = (RUST_SYSTEM_BINARY, *_LEGACY_RUST_BINARIES)
 
 
-def horizon_asset_name() -> str:
-    """Official Horizon game archive name for this OS/arch (direct release asset, not the launcher)."""
-    machine = platform.machine().lower().replace(" ", "")
-    system = platform.system().lower()
-    if system == "windows":
-        # No ARM64 asset is published; the x64 build runs under Windows ARM64 emulation.
-        return "horizon-windows-x64.zip"
-    if system == "darwin" and machine in ("arm64", "aarch64"):
-        return "horizon-macos-arm64.zip"
-    if system == "linux" and machine in ("x86_64", "amd64"):
-        return "horizon-linux-x86_64.tar.gz"
-    return ""
-
-
-def _horizon_client_name() -> str:
-    return "horizon-client.exe" if os.name == "nt" else "horizon-client"
-
-
-def horizon_root() -> Path:
-    return HORIZON_DIR
-
-
-def _find_horizon_binary(name: str) -> Path:
-    """Find a binary in the extracted archive (flat folder or macOS .app bundle)."""
-    if not HORIZON_DIR.is_dir():
-        return None
-    for pattern in (f"*/{name}", f"*/Contents/MacOS/{name}"):
-        for candidate in sorted(HORIZON_DIR.glob(pattern)):
-            if candidate.is_file():
-                return candidate
-    for candidate in sorted(HORIZON_DIR.rglob(name), key=lambda p: len(p.parts)):
-        if candidate.is_file():
-            return candidate
-    return None
-
-
-def horizon_executable() -> Path:
-    """Installed Rust Edition client binary, preferring our CxW-branded copy."""
-    branded_name = "CxW-Rust-System.exe" if os.name == "nt" else "CxW-Rust-System"
-    branded = _find_horizon_binary(branded_name)
-    if branded is not None:
-        # A branded copy may predate the per-OS branding (Linux .desktop
-        # entry / macOS .app bundle) and the watermark patch; make sure
-        # both are applied too.
+def _rust_setting_value(settings, key):
+    if settings is None:
+        return ""
+    getter = getattr(settings, "get", None)
+    if callable(getter):
         try:
-            _patch_rust_watermark_once(branded)
-            _install_platform_rust_branding(branded)
+            return str(getter(key, "") or "")
+        except Exception:  # noqa: BLE001 - a broken settings object must not break discovery
+            return ""
+    return str((getattr(settings, "data", {}) or {}).get(key, "") or "")
+
+
+def _find_rust_system_executable(settings=None):
+    """Locate the bundled CxW Rust System binary. Returns (Path|None, source)."""
+    # 1. Explicit user override (new key first, legacy key second).
+    for key in ("cxw_rust_system_executable", "rust_edition_executable"):
+        override = _rust_setting_value(settings, key)
+        if override and Path(override).is_file():
+            return Path(override), "override"
+    # 2. Bundled beside the launcher executable / in this source tree.
+    search_dirs = []
+    argv0 = sys.argv[0] if sys.argv else ""
+    if argv0:
+        try:
+            search_dirs.append(("bundled", Path(argv0).resolve().parent))
         except OSError:
             pass
-        return branded
-    candidate = _find_horizon_binary(_horizon_client_name())
-    if candidate is not None:
+    search_dirs.append(("bundled", Path(__file__).resolve().parent))
+    meipass = getattr(sys, "_MEIPASS", "")
+    if meipass:
+        search_dirs.append(("bundled", Path(meipass)))
+    search_dirs.append(("source", Path(__file__).resolve().parent / "rust-edition" / "target" / "release"))
+    seen = set()
+    for source, directory in search_dirs:
+        key = str(directory).casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        for name in _RUST_BINARY_NAMES:
+            candidate = directory / name
+            if candidate.is_file():
+                return candidate, source
+    # 3. A standalone/previously installed copy in the per-user data folder
+    #    (current folder first, then the pre-rename legacy folder).
+    for root in (RUST_SYSTEM_DIR, LEGACY_RUST_DIR):
+        if not root.is_dir():
+            continue
+        for name in _RUST_BINARY_NAMES:
+            for candidate in sorted(root.rglob(name), key=lambda p: len(p.parts)):
+                if candidate.is_file():
+                    return candidate, "data"
+    return None, ""
+
+
+def rust_system_executable(settings=None):
+    """CxW Rust System binary bundled with this launcher, or None."""
+    executable, _source = _find_rust_system_executable(settings)
+    if executable is not None:
         try:
-            return _make_rust_system_copy(candidate)
+            _install_platform_rust_branding(executable)
         except OSError:
-            return candidate
-    return None
+            pass
+    return executable
+
+
+def rust_system_status(settings=None) -> dict:
+    executable, source = _find_rust_system_executable(settings)
+    return {"installed": executable is not None, "executable": executable,
+            "version": config.APP_VERSION, "source": source}
 
 
 def _install_platform_rust_branding(branded_client: Path) -> None:
     """Install the OS-native 'CxW Rust System' identity for the running game.
 
-    Windows uses the branded .exe copy + window title/icon (brand_rust_window);
+    Windows uses the bundled .exe name + window title/icon (brand_rust_window);
     Linux gets a .desktop entry so the dock/taskbar shows our name and icon;
     macOS gets a CxW Rust System.app bundle so the Dock shows our name/icon.
     All branded icons sit on the launcher background color (#121212)."""
@@ -530,79 +552,6 @@ def _install_platform_rust_branding(branded_client: Path) -> None:
         install_linux_desktop_entry(branded_client)
     elif sys.platform == "darwin":
         install_macos_rust_app(branded_client)
-
-
-def _make_rust_system_copy(client: Path) -> Path:
-    """Copy the client to CxW-Rust-System[.exe] so Task Manager/taskbar show our name."""
-    branded_name = "CxW-Rust-System.exe" if os.name == "nt" else "CxW-Rust-System"
-    branded = client.parent / branded_name
-    if client.name == branded_name:
-        return client
-    if not branded.is_file() or branded.stat().st_mtime < client.stat().st_mtime:
-        shutil.copy2(client, branded)
-    if os.name != "nt":
-        try:
-            os.chmod(branded, 0o755)
-        except OSError:
-            pass
-    try:
-        _patch_rust_watermark_once(branded)
-        _install_platform_rust_branding(branded)
-    except OSError:
-        pass
-    return branded
-
-
-RUST_WATERMARK_ANCHOR = b"Horizon \xc0\x07 (Rust)"
-
-
-def patch_rust_watermark(client: Path) -> None:
-    """Rebrand the in-game watermark of our branded copy to CxW.
-
-    The title-screen overlay text ("Horizon 26.3 (Rust)", bottom-left) is
-    built from two static string chunks stored in .rdata: b'Horizon ' and
-    b' (Rust)' (separated by two table bytes), with the game version
-    inserted between them. We apply a same-length replacement in our own
-    CxW-Rust-System copy only: b'Horizon ' -> b'CxW Rust' and
-    b' (Rust)' -> spaces, so the overlay reads "CxW Rust26.3". The anchor
-    must occur exactly once; otherwise (other builds/layouts) this is a
-    no-op and the watermark is left untouched. Verified live."""
-    try:
-        data = client.read_bytes()
-    except OSError:
-        return
-    idx = data.find(RUST_WATERMARK_ANCHOR)
-    if idx < 0 or data.find(RUST_WATERMARK_ANCHOR, idx + 1) >= 0:
-        return
-    patched = bytearray(data)
-    patched[idx:idx + 8] = b"CxW Rust"
-    patched[idx + 10:idx + 17] = b"       "
-    try:
-        client.write_bytes(bytes(patched))
-    except OSError:
-        pass
-
-
-def _patch_rust_watermark_once(branded: Path) -> None:
-    """Apply patch_rust_watermark once per branded-copy version (marker file
-    keyed by size+mtime, so status refreshes don't rescan the ~70MB binary)."""
-    try:
-        stat = branded.stat()
-    except OSError:
-        return
-    marker = HORIZON_DIR / "cxw-watermark-patch.json"
-    try:
-        info = json.loads(marker.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        info = {}
-    if info.get("size") == stat.st_size and info.get("mtime") == stat.st_mtime:
-        return
-    patch_rust_watermark(branded)
-    try:
-        stat = branded.stat()
-        config.save_json(marker, {"size": stat.st_size, "mtime": stat.st_mtime})
-    except OSError:
-        pass
 
 
 def _write_linux_desktop_entry(applications_dir: Path, executable: Path, icon_path: Path) -> Path:
@@ -613,7 +562,7 @@ def _write_linux_desktop_entry(applications_dir: Path, executable: Path, icon_pa
         "[Desktop Entry]\n"
         "Type=Application\n"
         "Name=CxW Rust System\n"
-        "Comment=Minecraft: Rust Edition — Minecraft 26.3 rewritten in Rust, no JVM\n"
+        "Comment=CxW Rust System — native Rust voxel game, no JVM\n"
         f"Exec=\"{executable}\" %U\n"
         f"Icon={icon_path}\n"
         "Terminal=false\n"
@@ -627,11 +576,11 @@ def install_linux_desktop_entry(branded_client: Path) -> None:
     """Install ~/.local/share/applications/CxW-Rust-System.desktop (Linux only)."""
     if not sys.platform.startswith("linux"):
         return
-    icon_dest = HORIZON_DIR / "cxw-rust-system.png"
+    icon_dest = RUST_SYSTEM_DIR / "cxw-rust-system.png"
     if not icon_dest.is_file():
         source_icon = Path(config.resource_path(os.path.join("assets", "cxw_rust_system.png")))
         if source_icon.is_file():
-            HORIZON_DIR.mkdir(parents=True, exist_ok=True)
+            RUST_SYSTEM_DIR.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source_icon, icon_dest)
     _write_linux_desktop_entry(Path.home() / ".local" / "share" / "applications",
                                 branded_client, icon_dest)
@@ -645,7 +594,7 @@ def _macos_rust_app_path(branded_client: Path) -> Path:
     for parent in branded_client.parents:
         if parent.suffix == ".app":
             return parent.parent / MACOS_RUST_APP_NAME
-    return HORIZON_DIR / MACOS_RUST_APP_NAME
+    return RUST_SYSTEM_DIR / MACOS_RUST_APP_NAME
 
 
 def install_macos_rust_app(branded_client: Path) -> Path:
@@ -701,19 +650,19 @@ def install_macos_rust_app(branded_client: Path) -> Path:
 
 def macos_rust_app() -> Path:
     """Existing branded macOS bundle, if installed."""
-    if not HORIZON_DIR.is_dir():
+    if not RUST_SYSTEM_DIR.is_dir():
         return None
-    for candidate in sorted(HORIZON_DIR.glob(f"*/{MACOS_RUST_APP_NAME}")):
-        if candidate.is_dir():
+    for candidate in sorted(RUST_SYSTEM_DIR.glob(f"*/{MACOS_RUST_APP_NAME}")):
+        if candidate.is_dir() and (candidate / "Contents" / "MacOS" / "CxW-Rust-System").is_file():
             return candidate
-    for candidate in sorted(HORIZON_DIR.rglob(MACOS_RUST_APP_NAME)):
-        if candidate.is_dir():
+    for candidate in sorted(RUST_SYSTEM_DIR.rglob(MACOS_RUST_APP_NAME)):
+        if candidate.is_dir() and (candidate / "Contents" / "MacOS" / "CxW-Rust-System").is_file():
             return candidate
     return None
 
 
 def rust_launch_command(executable: Path, args: list):
-    """(command, cwd) to launch the Rust Edition client with client args.
+    """(command, cwd) to launch the CxW Rust System client with client args.
 
     On macOS the branded .app bundle is launched through LaunchServices
     (`open -W`) so the Dock shows 'CxW Rust System' with the CxW icon;
@@ -751,7 +700,7 @@ def _current_process_aumid():
 def _set_window_app_user_model_id(hwnd, aumid: str) -> None:
     """Set PKEY_AppUserModel_ID on another process's window via its property
     store, so the Windows taskbar groups it with windows sharing that ID
-    (here: the CxW Launcher button, not a separate horizon-client button)."""
+    (here: the CxW Launcher button, not a separate game client button)."""
     try:
         import ctypes
         import uuid
@@ -792,7 +741,7 @@ def _set_window_app_user_model_id(hwnd, aumid: str) -> None:
 
 
 def brand_rust_window(pid: int) -> bool:
-    """Brand the running Rust Edition window per OS. Returns True once branded.
+    """Brand the running CxW Rust System window per OS. Returns True once branded.
 
     Windows: retitle the window to 'CxW Rust System', send WM_SETICON with
     the branded CxW icon (launcher background #121212), and set the window's
@@ -862,377 +811,6 @@ def _brand_rust_window_linux(pid: int) -> bool:
         return True
     except (OSError, subprocess.SubprocessError):
         return False
-
-
-def horizon_prepare_executable() -> Path:
-    name = "horizon-prepare.exe" if os.name == "nt" else "horizon-prepare"
-    return _find_horizon_binary(name)
-
-
-ELYHORIZON_REPO = "kkerneldev/Elyhorizon"
-
-
-def elyhorizon_asset_suffix() -> str:
-    """Archive suffix in Elyhorizon releases (the Ely.by-enabled Horizon distribution)."""
-    machine = platform.machine().lower().replace(" ", "")
-    system = platform.system().lower()
-    if system == "windows":
-        return "-windows-x64.zip"
-    if system == "darwin":
-        return "-macos-arm64.zip" if machine in ("arm64", "aarch64") else "-macos-x64.zip"
-    if system == "linux" and machine in ("x86_64", "amd64"):
-        return "-linux-x86_64.tar.gz"
-    return ""
-
-
-def horizon_launcher_executable() -> Path:
-    """Elyhorizon launcher binary from the extracted archive (prepare/account CLI tooling)."""
-    name = "horizon-launcher.exe" if os.name == "nt" else "horizon-launcher"
-    return _find_horizon_binary(name)
-
-
-def _horizon_resource_bases() -> list:
-    """Folders that may contain prepared resources (ours + the launcher's data dir)."""
-    bases = []
-    if HORIZON_DIR.is_dir():
-        bases.extend(sorted(HORIZON_DIR.glob("*/.local/horizon-client")))
-    appdata = os.environ.get("APPDATA", "")
-    candidates = []
-    if sys.platform == "win32" and appdata:
-        candidates.append(Path(appdata) / "horizon-launcher" / "versions")
-        candidates.append(Path(appdata) / "elyhorizon" / "versions")
-    elif sys.platform == "darwin":
-        candidates.append(Path.home() / "Library" / "Application Support" / "horizon-launcher" / "versions")
-        candidates.append(Path.home() / "Library" / "Application Support" / "elyhorizon" / "versions")
-    elif sys.platform.startswith("linux"):
-        candidates.append(Path.home() / ".local" / "share" / "horizon-launcher" / "versions")
-        candidates.append(Path.home() / ".local" / "share" / "elyhorizon" / "versions")
-    for versions_dir in candidates:
-        if versions_dir.is_dir():
-            bases.extend(sorted(versions_dir.glob("*/.local/horizon-client")))
-    return bases
-
-
-def horizon_resources() -> Path:
-    """Prepared resources dir (<root>/.local/horizon-client/<version>) or None."""
-    for base in _horizon_resource_bases():
-        if base.is_dir():
-            children = [p for p in sorted(base.iterdir()) if p.is_dir()]
-            if children:
-                return children[0]
-    return None
-
-
-def horizon_info() -> dict:
-    path = HORIZON_DIR / "horizon-info.json"
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-
-
-def horizon_status() -> dict:
-    exe = horizon_executable()
-    info = horizon_info()
-    return {"installed": exe is not None, "prepared": horizon_resources() is not None,
-            "executable": exe, "version": info.get("tag", ""),
-            "source": info.get("source", ""), "asset": info.get("asset", horizon_asset_name())}
-
-
-def _horizon_latest_release(repo: str = HORIZON_REPO) -> dict:
-    r = requests.get(f"https://api.github.com/repos/{repo}/releases/latest",
-                     headers=HEADERS, timeout=30)
-    r.raise_for_status()
-    return r.json()
-
-
-def _horizon_sha256_for(asset_name: str, release: dict) -> str:
-    sums = next((a for a in release.get("assets", []) if a.get("name") == "SHA256SUMS"), None)
-    if not sums:
-        return ""
-    try:
-        r = requests.get(sums["browser_download_url"], headers=HEADERS, timeout=30)
-        r.raise_for_status()
-        for line in r.text.splitlines():
-            parts = line.split()
-            if len(parts) >= 2 and parts[-1].strip("*") == asset_name:
-                return parts[0].lower()
-    except requests.RequestException:
-        pass
-    return ""
-
-
-def download_horizon(progress=None, cancel=None) -> dict:
-    """Download + extract the Horizon game archive (Elyhorizon build preferred).
-
-    Elyhorizon (kkerneldev/Elyhorizon) is the Ely.by-enabled Horizon
-    distribution; its patched horizon-client accepts Ely.by sessions handed
-    over via --session-file. Falls back to the upstream Horizon archive when
-    no Elyhorizon asset matches this platform. Verifies SHA-256 against the
-    release SHA256SUMS. Returns the horizon-info dict (tag/asset/sha256/source)."""
-    suffix = elyhorizon_asset_suffix()
-    release = None
-    asset = None
-    source = ""
-    if suffix:
-        try:
-            candidate = _horizon_latest_release(ELYHORIZON_REPO)
-            found = next((a for a in candidate.get("assets", [])
-                          if a.get("name", "").endswith(suffix) and "setup" not in a.get("name", "")), None)
-            if found:
-                release, asset, source = candidate, found, "elyhorizon"
-        except Exception:  # noqa: BLE001 - fall back to the upstream Horizon archive below
-            release = None
-    if release is None:
-        asset_name = horizon_asset_name()
-        if not asset_name:
-            raise RuntimeError(
-                "Build Minecraft: Rust Edition belum tersedia untuk platform ini. "
-                "Lihat halaman rilis di GitHub.")
-        release = _horizon_latest_release(HORIZON_REPO)
-        source = "horizon"
-        asset = next((a for a in release.get("assets", []) if a.get("name") == asset_name), None)
-        if not asset:
-            raise RuntimeError("Aset unduhan tidak ditemukan di rilis terbaru.")
-    asset_name = asset["name"]
-    HORIZON_DIR.mkdir(parents=True, exist_ok=True)
-    archive = HORIZON_DIR / ".download" / asset_name
-    archive.parent.mkdir(parents=True, exist_ok=True)
-    digest = hashlib.sha256()
-    total_expected = int(asset.get("size") or 0)
-    with requests.get(asset["browser_download_url"], stream=True, headers=HEADERS, timeout=60) as r:
-        r.raise_for_status()
-        done = 0
-        with open(archive, "wb") as f:
-            for chunk in r.iter_content(1 << 16):
-                if cancel is not None and cancel.is_set():
-                    raise JavaDownloadCancelled("Unduhan Minecraft: Rust Edition dibatalkan.")
-                f.write(chunk)
-                digest.update(chunk)
-                done += len(chunk)
-                if progress:
-                    progress(done, total_expected, "Mengunduh Minecraft: Rust Edition…")
-    actual = digest.hexdigest()
-    expected = _horizon_sha256_for(asset_name, release)
-    if expected and actual.lower() != expected.lower():
-        archive.unlink(missing_ok=True)
-        raise RuntimeError("Checksum SHA-256 arsip unduhan tidak cocok dengan SHA256SUMS resmi.")
-    if progress:
-        progress(1, 1, "Mengekstrak Minecraft: Rust Edition…")
-    dest_root = HORIZON_DIR.resolve()
-    if asset_name.endswith(".zip"):
-        with zipfile.ZipFile(archive) as z:
-            for member in z.infolist():
-                target = (dest_root / member.filename).resolve()
-                if dest_root not in target.parents and target != dest_root:
-                    raise RuntimeError("Entry arsip tidak aman.")
-            z.extractall(dest_root)
-    else:
-        with tarfile.open(archive) as t:
-            try:
-                t.extractall(dest_root, filter="data")
-            except TypeError:
-                t.extractall(dest_root)
-    if os.name != "nt":
-        for name in ("horizon-client", "horizon-prepare", "horizon-ctl", "horizon-launcher"):
-            for candidate in HORIZON_DIR.rglob(name):
-                try:
-                    os.chmod(candidate, 0o755)
-                except OSError:
-                    pass
-    client = horizon_executable()
-    if client is not None:
-        _make_rust_system_copy(client)
-    info = {"tag": release.get("tag_name", ""), "asset": asset_name, "source": source,
-            "sha256": actual, "downloadedAt": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-    try:
-        config.save_json(HORIZON_DIR / "horizon-info.json", info)
-    except OSError:
-        pass
-    return info
-
-
-def _horizon_server_jar(mc_dir: Path, progress=None, cancel=None) -> Path:
-    """Ensure Minecraft 26.3 (own copy) + its server.jar exist under mc_dir."""
-    import minecraft_launcher_lib as mll
-    version_dir = Path(mc_dir) / "versions" / HORIZON_GAME_VERSION
-    version_json = version_dir / f"{HORIZON_GAME_VERSION}.json"
-    if not version_json.is_file():
-        if progress:
-            progress(0, 0, f"Menyiapkan Minecraft {HORIZON_GAME_VERSION} milikmu (sekali saja)…")
-        cb = {"setStatus": lambda t: progress and progress(0, 0, t),
-              "setMax": lambda m: None,
-              "setProgress": lambda v: None}
-        mll.install.install_minecraft_version(HORIZON_GAME_VERSION, str(mc_dir), callback=cb)
-    data = json.loads(version_json.read_text(encoding="utf-8"))
-    server_url = (((data.get("downloads") or {}).get("server") or {}).get("url") or "")
-    if not server_url:
-        raise RuntimeError("Version JSON Minecraft 26.3 tidak berisi URL server jar.")
-    server_jar = version_dir / "server.jar"
-    if not server_jar.is_file() or server_jar.stat().st_size == 0:
-        if progress:
-            progress(0, 0, "Mengunduh server jar Minecraft 26.3…")
-        with requests.get(server_url, stream=True, headers=HEADERS, timeout=60) as r:
-            r.raise_for_status()
-            with open(server_jar, "wb") as f:
-                for chunk in r.iter_content(1 << 16):
-                    if cancel is not None and cancel.is_set():
-                        raise JavaDownloadCancelled("Penyiapan Minecraft: Rust Edition dibatalkan.")
-                    f.write(chunk)
-    return server_jar
-
-
-def _sha1_of_file(path: Path) -> str:
-    digest = hashlib.sha1()
-    with open(path, "rb") as stream:
-        for chunk in iter(lambda: stream.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
-def _run_horizon_command(cmd, cwd, env, cancel, log, tag) -> tuple:
-    """Run a Horizon helper process, streaming lines to log; honours cancel."""
-    if log:
-        log(f"[rust-edition] {' '.join(cmd)}")
-    proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
-    output_lines = []
-    try:
-        for line in proc.stdout:
-            if cancel is not None and cancel.is_set():
-                proc.terminate()
-                raise JavaDownloadCancelled("Penyiapan Minecraft: Rust Edition dibatalkan.")
-            output_lines.append(line.rstrip())
-            if log:
-                log(f"[{tag}] {line.rstrip()}")
-    finally:
-        proc.wait()
-    return proc.returncode, output_lines
-
-
-def _horizon_research_lock(root: Path) -> dict:
-    try:
-        return json.loads((Path(root) / "research-lock.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-
-
-def _horizon_apply_pinned_manifest(root: Path, progress=None) -> bool:
-    """Download Mojang's pinned 26.3 version JSON to <root>/.local/minecraft/26.3/manifest.json.
-
-    Needed when the version JSON our launcher downloaded is a Mojang-republished
-    variant Horizon does not know yet (upstream horizon-prepare rejects it by
-    SHA-1; its own error message suggests exactly this fallback file)."""
-    lock = _horizon_research_lock(root)
-    pinned = str((lock.get("minecraft") or {}).get("manifest_sha1") or "")
-    version = str((lock.get("minecraft") or {}).get("version") or HORIZON_GAME_VERSION)
-    if not pinned:
-        return False
-    url = f"https://piston-meta.mojang.com/v1/packages/{pinned}/{version}.json"
-    if progress:
-        progress(0, 0, "Mengunduh manifest resmi Minecraft 26.3 untuk Minecraft: Rust Edition…")
-    r = requests.get(url, headers=HEADERS, timeout=60)
-    r.raise_for_status()
-    if hashlib.sha1(r.content).hexdigest().lower() != pinned.lower():
-        raise RuntimeError("Manifest 26.3 terpaku tidak cocok dengan pin SHA-1-nya.")
-    dest = Path(root) / ".local" / "minecraft" / version / "manifest.json"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(r.content)
-    return True
-
-
-def _horizon_apply_pinned_manifest_if_needed(root: Path, mc_dir: str, progress=None) -> bool:
-    lock = _horizon_research_lock(root)
-    minecraft_lock = lock.get("minecraft") or {}
-    pinned = str(minecraft_lock.get("manifest_sha1") or "")
-    if not pinned:
-        return False
-    version = str(minecraft_lock.get("version") or HORIZON_GAME_VERSION)
-    accepted = {pinned.lower()} | {str(s).lower() for s in minecraft_lock.get("accepted_manifest_sha1", [])}
-    version_json = Path(mc_dir) / "versions" / version / f"{version}.json"
-    if version_json.is_file() and _sha1_of_file(version_json) in accepted:
-        return False
-    return _horizon_apply_pinned_manifest(root, progress)
-
-
-def horizon_session_for_account(account: dict, session_path: Path) -> Path:
-    """Write a Horizon --session-file JSON for an already-validated CxW account.
-
-    Format per Horizon Launch API: {name, uuid, access_token[, user_type, xuid]}.
-    Ely.by accounts omit user_type (their token is verified by Ely.by-auth
-    servers); Microsoft accounts use user_type "msa". The client reads the
-    file once and deletes it, so write it immediately before launching."""
-    session = {"name": account["username"],
-               "uuid": str(account["uuid"]).replace("-", ""),
-               "access_token": account["access_token"]}
-    if account.get("type") == "microsoft":
-        session["user_type"] = "msa"
-    session_path = Path(session_path)
-    session_path.parent.mkdir(parents=True, exist_ok=True)
-    session_path.write_text(json.dumps(session), encoding="utf-8")
-    if os.name != "nt":
-        try:
-            os.chmod(session_path, 0o600)
-        except OSError:
-            pass
-    return session_path
-
-
-def ensure_horizon_prepared(mc_dir: str, progress=None, cancel=None, log=None) -> Path:
-    """Prepare Horizon resources from the user's own Minecraft 26.3 (Java 25 via resolve_java).
-
-    Preferred path: the Elyhorizon launcher CLI (`prepare --minecraft <dir>`),
-    which handles Mojang's republished version files itself. Fallback: the
-    upstream horizon-prepare binary, with the pinned-manifest fallback when
-    our downloaded 26.3.json is a variant Horizon does not know yet."""
-    resources = horizon_resources()
-    if resources is not None:
-        return resources
-    if progress:
-        progress(0, 0, f"Menyiapkan Java {HORIZON_JAVA_MAJOR}…")
-    java_exe = resolve_java(HORIZON_JAVA_MAJOR, True, progress, cancel)
-    java_home = str(Path(java_exe).parent.parent)
-    server_jar = _horizon_server_jar(Path(mc_dir), progress, cancel)
-    env = dict(os.environ)
-    env["JAVA_HOME"] = java_home
-    env["HORIZON_SERVER_JAR"] = str(server_jar)
-    env["HORIZON_MINECRAFT_DIR"] = str(mc_dir)
-    if progress:
-        progress(0, 0, "Menyiapkan resource Minecraft: Rust Edition dari Minecraft 26.3 milikmu…")
-
-    launcher_exe = horizon_launcher_executable()
-    if launcher_exe is not None:
-        code, lines = _run_horizon_command(
-            [str(launcher_exe), "prepare", "--minecraft", str(mc_dir)],
-            launcher_exe.parent, env, cancel, log, "rust-prepare")
-        if code == 0:
-            resources = horizon_resources()
-            if resources is not None:
-                return resources
-        raise RuntimeError(
-            f"Penyiapan Minecraft: Rust Edition gagal (kode {code}). Pastikan Minecraft {HORIZON_GAME_VERSION} "
-            f"milikmu sudah pernah dijalankan sekali dari launcher resmi.\n" + "\n".join(lines[-15:]))
-
-    prepare_exe = horizon_prepare_executable()
-    if prepare_exe is None:
-        raise RuntimeError("Komponen penyiapan tidak ditemukan — unduh Minecraft: Rust Edition dulu.")
-    root = prepare_exe.parent
-    applied = _horizon_apply_pinned_manifest_if_needed(root, mc_dir, progress)
-    cmd = [str(prepare_exe), "--prepare", "--server-jar", str(server_jar),
-           "--minecraft-dir", str(mc_dir), "--root", str(root)]
-    code, lines = _run_horizon_command(cmd, root, env, cancel, log, "rust-prepare")
-    if code != 0 and not applied and "is not a 26.3 version file" in "\n".join(lines):
-        _horizon_apply_pinned_manifest(root, progress)
-        code, lines = _run_horizon_command(cmd, root, env, cancel, log, "rust-prepare")
-    if code != 0:
-        tail = "\n".join(lines[-15:])
-        raise RuntimeError(
-            f"Penyiapan resource gagal (kode {code}). Pastikan Minecraft {HORIZON_GAME_VERSION} "
-            f"milikmu sudah pernah dijalankan sekali dari launcher resmi.\n{tail}")
-    resources = horizon_resources()
-    if resources is None:
-        raise RuntimeError("Penyiapan selesai tetapi folder resource tidak ditemukan.")
-    return resources
 
 
 # ------------------------------------------------------------ instalasi

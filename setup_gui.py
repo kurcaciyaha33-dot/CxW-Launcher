@@ -231,7 +231,7 @@ class InstallerWindow(QMainWindow):
             "Windows x64 / ARM64: setup .exe or ZIP without the setup wizard<br>"
             "Linux amd64 / ARM64: Debian .deb or ZIP; macOS Intel / Apple Silicon: .pkg or ZIP with .app<br>"
             "Android: ABI-specific APKs or Universal APK<br>"
-            "<a href='https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest'>"
+            "<a href='https://github.com/cocoxwho-thedev/CxW-Launcher/releases/latest'>"
             "View downloads, release notes, and SHA-256 checksums</a><br>"
             "ZIP builds run from their extracted folder. Launcher settings and game data stay in your OS user profile."
         )

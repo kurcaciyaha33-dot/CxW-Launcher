@@ -11,11 +11,9 @@ if /I "%BUILD_MACHINE%"=="aarch64" set "BUILD_ARCH=arm64"
 if /I "%BUILD_MACHINE%"=="amd64" set "BUILD_ARCH=x64"
 if /I "%BUILD_MACHINE%"=="x86_64" set "BUILD_ARCH=x64"
 if not defined BUILD_ARCH goto :err
-if /I "%BUILD_ARCH%"=="x64" (
-  call build_rust_edition.bat || goto :err
-  if not exist "rust-edition\target\release\cxw-minecraft-rust-edition.exe" goto :err
-  copy /y "rust-edition\target\release\cxw-minecraft-rust-edition.exe" "dist\CxWLauncher\cxw-minecraft-rust-edition.exe" >nul || goto :err
-)
+call build_rust_edition.bat || goto :err
+if not exist "rust-edition\target\release\CxW-Rust-System.exe" goto :err
+copy /y "rust-edition\target\release\CxW-Rust-System.exe" "dist\CxWLauncher\CxW-Rust-System.exe" >nul || goto :err
 if exist "dist\CxWLauncherPayload.zip" del /q "dist\CxWLauncherPayload.zip"
 python tools\zip_payload.py || goto :err
 python -m PyInstaller --noconfirm --clean --onefile --windowed --icon assets\setup_icon.ico ^

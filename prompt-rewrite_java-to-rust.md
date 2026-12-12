@@ -436,5 +436,5 @@ Begin by inspecting the available REA tools and the legally accessible Minecraft
 
 Do not stop at planning. Begin the actual project.
 
-note: It's really just Minecraft Java Edition version 26.3 vanilla rewritten in the Rust programming language, just like in Horizon Launcher.
-Rewriting Minecraft Java in Rust, I hope this works, and implementing it into my launcher, in this project.
+note: It's really just Minecraft Java Edition version 26.3 vanilla rewritten in the Rust programming language, shipped as CxW Rust System.
+Rewriting Minecraft Java in Rust, I hope this works, and implementing it natively into my launcher (CxW Launcher), in this project.

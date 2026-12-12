@@ -1,10 +1,10 @@
-# CxW Launcher 2.23.11.4
+# CxW Launcher 2.23.11.9
 
-[![Latest release](https://img.shields.io/github/v/release/kurcaciyaha33-dot/CxW-Launcher?label=latest%20release)](https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/cocoxwho-thedev/CxW-Launcher?label=latest%20release)](https://github.com/cocoxwho-thedev/CxW-Launcher/releases/latest)
 [![License: LGPL-3.0](https://img.shields.io/badge/license-LGPL-green)](LICENSE)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL-green)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS%20%7C%20Android-blue)](#downloads-and-updates)
-[![Downloads](https://img.shields.io/github/downloads/kurcaciyaha33-dot/CxW-Launcher/total)](https://github.com/kurcaciyaha33-dot/CxW-Launcher/releases)
+[![Downloads](https://img.shields.io/github/downloads/cocoxwho-thedev/CxW-Launcher/total)](https://github.com/cocoxwho-thedev/CxW-Launcher/releases)
 
 CxW Launcher is a desktop Minecraft launcher built with PyQt6 and `minecraft-launcher-lib`. Java Edition installs and starts the selected real Minecraft client with its version-specific libraries and Java runtime. The desktop app uses local game banners, a 250 px expanded sidebar, account profiles, patch notes, and a Modrinth library for mods, modpacks, resource packs, data packs, and shaders.
 
@@ -16,7 +16,7 @@ Install with `apt`, **not** plain `dpkg -i`: dpkg does not resolve dependencies,
 
 ```sh
 sudo apt update
-sudo apt install ./CxWLaunchersetup-amd64-2.23.11.4.deb   # apt installs the Depends list automatically
+sudo apt install ./CxWLaunchersetup-amd64-2.23.11.9.deb   # apt installs the Depends list automatically
 ```
 
 If a previous `sudo dpkg -i cxw.deb` already left the package unconfigured ("dependency problems prevent configuration of cxw-launcher"), repair it with `sudo apt -f install`. The portable ZIP's `install_linux.sh` checks for the same runtime libraries and offers to install them with apt, and the `cxwlauncher` command prints the exact apt command when those libraries are missing instead of failing silently.
@@ -41,7 +41,7 @@ Published package names:
 - macOS: `CxWLaunchersetup-(x86_64|arm64)-(version).pkg` and `CxWLauncherPortable-macos-(x86_64|arm64)-(version).zip` containing the `.app` bundle.
 - Android: `CxWLauncher-(arm64-v8a|armeabi-v7a|x86_64|x86).apk` and `CxWLauncher-Universal.apk`. The Android package ID is `com.cocoxwho.cxwlauncher`.
 
-The public download page is [CxW Launcher downloads](https://kurcaciyaha33-dot.github.io/CxW-Launcher/).
+The public download page is [CxW Launcher downloads](https://cocoxwho-thedev.github.io/CxW-Launcher/).
 
 ## Accounts and Minecraft for Windows
 
@@ -52,28 +52,40 @@ The public download page is [CxW Launcher downloads](https://kurcaciyaha33-dot.g
 
 ## Mods and content
 
-The Java Edition Mods page searches Modrinth by Minecraft version and offers Mods, Modpacks, Resource Packs, Data Packs, and Shaders. The Mods category filter includes Adventure, Cursed, Decoration, Economy, Equipment, Food, Game Mechanics, Library, Magic, Management, Minigame, Mobs, Optimization, Social, Storage, Technology, Transportation, Utility, and Worldgen. Downloads go to the selected installation's standard content folder; required mod dependencies are included for mods. Android has the same five content types and writes files to the active Amethyst installation.
+The Java Edition Mods page searches Modrinth by Minecraft version and offers Mods, Modpacks, Resource Packs, Data Packs, and Shaders. The Mods category filter includes Adventure, Cursed, Decoration, Economy, Equipment, Food, Game Mechanics, Library, Magic, Management, Minigame, Mobs, Optimization, Social, Storage, Technology, Transportation, Utility, and Worldgen. Downloads go to the selected installation's standard content folder; required mod dependencies are included for mods. Android has the same five content types and writes files to the active CxW Launcher installation.
 
 OptiFine opens its graphical installer through `javaw.exe` on Windows, without a Python terminal window.
 
-## Minecraft: Rust Edition (Horizon)
+## CxW Rust System
 
-The page labelled **Minecraft: Rust Edition** accesses the actual Horizon game — Minecraft 26.3 rewritten in Rust by the Horizon Team ([github.com/horizon-rust/horizon](https://github.com/horizon-rust/horizon)) — not the Horizon launcher and not a local prototype. On first Play, CxW Launcher downloads the Elyhorizon game archive for your platform from the [Elyhorizon GitHub releases](https://github.com/kkerneldev/Elyhorizon/releases) (the Ely.by-enabled Horizon distribution; Windows x64, Linux x86_64, macOS Apple Silicon/x64), verifies it against the release `SHA256SUMS`, prepares resources from your own Minecraft: Java Edition 26.3 copy (Java 25 is downloaded automatically when missing), and runs `horizon-client` directly — no JVM process for the game itself. Your active CxW account is handed over through Horizon's `--session-file` launch API: Ely.by and Microsoft sessions are validated/refreshed first, offline accounts play with `--name`. Horizon ships no Minecraft files, so you must own Minecraft: Java Edition 26.3 and have played it once. (Internal identifiers — the `rust-edition/` research workspace, the `cxw-minecraft-rust-edition` binary name in older builds, and the manual `rust_edition_executable` override setting — are kept so existing saves and settings keep working; the page no longer launches the bundled research prototype.)
+The page labelled **CxW Rust System** is CoCo X Who?'s own native Rust voxel game system — one native program with no JVM and no Java runtime, **embedded directly in CxW Launcher**: every desktop package (Windows x64/ARM64, Linux amd64/ARM64, macOS Intel/Apple Silicon) bundles the `CxW-Rust-System` binary beside the launcher executable, and pressing Play launches it in place. There is no external game download and no separate launcher process to install. When the game runs, the OS shows it as **CxW Rust System** with the CxW icon on the launcher background color (Windows taskbar grouping/AUMID, Linux `.desktop` entry, macOS `CxW Rust System.app`).
 
-The verified 26.3 client JAR and a Windows LWJGL OpenGL native library were inspected as behavioral and native-boundary references. Evidence IDs, hashes, observations, and limitations are recorded in [`docs/research/minecraft-java-26-3.md`](docs/research/minecraft-java-26-3.md). No Mojang game code or assets were copied into the Rust workspace.
+The same engine also lives in its own repository — [cocoxwho-thedev/CxW-Rust-System](https://github.com/cocoxwho-thedev/CxW-Rust-System) — with standalone release builds for Windows, Linux, and macOS. In this repository that repository is referenced as the `rust-edition/` submodule, so the embedded system and the standalone system are one codebase. Worlds saved by either form share the same saves folder (`.cxw-rust-system/saves`; saves from before the rename in `.minecraft-rust-edition/saves` are still read, and the legacy `rust_edition_executable` setting still works as an override alias for manually choosing a binary).
 
-The feature-by-feature implementation and verification status against [`prompt-rewrite_java-to-rust.md`](prompt-rewrite_java-to-rust.md) is tracked in [`docs/research/minecraft-rust-rewrite-status.md`](docs/research/minecraft-rust-rewrite-status.md).
+CxW Rust System is an original clean-room voxel game: deterministic terrain, player movement/collision, mining and block placement, stackable inventory, simple crafting, a native start menu with saved worlds, and versioned local saves rendered with wgpu (Direct3D 12 on Windows, Metal on macOS, Vulkan/OpenGL on Linux). It is not Minecraft: Java Edition, is not compatible with Minecraft worlds/assets/multiplayer, and contains no Mojang code or assets. Historical research notes remain under [`docs/research/`](docs/research/); no Mojang game code or assets were copied into the Rust workspace.
+
+### Launcher preview
+
+Edition pages inside CxW Launcher (full-size files in [`prev/`](prev/)):
+
+| 1 · Java Edition | 2 · Minecraft for Windows | 3 · CxW Rust System |
+| --- | --- | --- |
+| ![Java Edition preview](prev/1.jpg) | ![Minecraft for Windows preview](prev/2.jpg) | ![CxW Rust System preview](prev/3.jpg) |
+
+| 4 · Dungeons II | 5 · Dungeons | 6 · Legends |
+| --- | --- | --- |
+| ![Dungeons II preview](prev/4.jpg) | ![Dungeons preview](prev/5.jpg) | ![Legends preview](prev/6.jpg) |
 
 ## Build packages
 
 | Platform | Command | Output |
 | --- | --- | --- |
-| Windows x64/ARM64 | `build_windows_installer.bat` | Setup `.exe` and ZIP; Minecraft: Rust Edition (Horizon) downloads at runtime |
+| Windows x64/ARM64 | `build_windows_installer.bat` | Setup `.exe` and ZIP; CxW Rust System bundled natively beside the launcher |
 | macOS Intel/Apple Silicon | `bash build_macos.sh` | Setup `.pkg` and ZIP with `.app` |
 | Linux amd64/ARM64 | `bash build_linux.sh` | `.deb`, ZIP, legacy `.tar.gz` |
 | Android | `android/amethyst/gradlew :app_pojavlauncher:packageCxwApks` | Four ABI APKs and one universal APK; the task collects them in `android/dist-apks/` |
 
-GitHub Actions builds Windows x64/ARM64, macOS x86_64/arm64, Linux amd64/arm64, and Android ABI packages. Android release APK signing uses the `CXW_KEYSTORE_*` / `CXW_KEY_*` Actions secrets (debug-signed fallback with a warning when unset). For a local installable debug APK using the production package ID, run `android/amethyst/gradlew :app_pojavlauncher:assembleDebug -PcxwExactDebugPackage` from `android/amethyst`. Initialize the submodule with `git submodule update --init --recursive` before building Android locally. Android Settings includes an updater for ABI-tagged GitHub releases. Release notes are stored under `.github/release-notes/`; release builds attach a `SHA256SUMS.txt` file. Add the public Azure Application ID as the Actions secret `CXW_AZURE_CLIENT_ID` to enable Microsoft sign-in in desktop release builds.
+GitHub Actions builds Windows x64/ARM64, macOS x86_64/arm64, Linux amd64/arm64, and Android ABI packages. Android release APK signing uses the `CXW_KEYSTORE_*` / `CXW_KEY_*` Actions secrets (debug-signed fallback with a warning when unset). For a local installable debug APK using the production package ID, run `android/amethyst/gradlew :app_pojavlauncher:assembleDebug -PcxwExactDebugPackage` from `android/amethyst`. Initialize both submodules (`rust-edition/` = CxW-Rust-System, `android/amethyst/` = the Android app) with `git submodule update --init --recursive` before building locally. The Android app keeps its PojavLauncher-based game system (LGPL-3.0) under a fully CxW Launcher landscape UI that mirrors the desktop sidebar and top bar. Android Settings includes an updater for ABI-tagged GitHub releases. Release notes are stored under `.github/release-notes/`; release builds attach a `SHA256SUMS.txt` file. Add the public Azure Application ID as the Actions secret `CXW_AZURE_CLIENT_ID` to enable Microsoft sign-in in desktop release builds.
 
 ## License
 

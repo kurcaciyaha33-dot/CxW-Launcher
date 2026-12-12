@@ -45,12 +45,12 @@ rm -rf build/CxWLauncher dist/CxWLauncher
   --name CxWLauncher main.py
 
 if ! command -v cargo >/dev/null 2>&1; then
-  echo "The Rust rewrite build needs the stable Rust toolchain (cargo)." >&2
+  echo "The CxW Rust System build needs the stable Rust toolchain (cargo)." >&2
   exit 1
 fi
 cargo build --locked --release --manifest-path rust-edition/Cargo.toml \
-  --package cxw-rust-edition-engine --bin cxw-minecraft-rust-edition
-install -m 0755 rust-edition/target/release/cxw-minecraft-rust-edition dist/CxWLauncher/cxw-minecraft-rust-edition
+  --package cxw-rust-system --bin CxW-Rust-System
+install -m 0755 rust-edition/target/release/CxW-Rust-System dist/CxWLauncher/CxW-Rust-System
 
 arch="$(dpkg --print-architecture 2>/dev/null || uname -m)"
 case "$arch" in

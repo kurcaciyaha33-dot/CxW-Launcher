@@ -9,7 +9,7 @@ import requests
 
 import config
 
-RELEASES_API = "https://api.github.com/repos/kurcaciyaha33-dot/CxW-Launcher/releases"
+RELEASES_API = "https://api.github.com/repos/cocoxwho-thedev/CxW-Launcher/releases"
 HEADERS = {"Accept": "application/vnd.github+json", "User-Agent": config.USER_AGENT}
 VERSION_RE = re.compile(r"^[vV]?(\d+(?:\.\d+){1,3})(?:[-+.]([0-9A-Za-z.-]+))?$")
 ANDROID_ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64", "x86")

@@ -1,3 +1,6 @@
 [submodule "android/amethyst"]
 	path = android/amethyst
-	url = https://github.com/kurcaciyaha33-dot/CxW-Amethyst-Android.git
+	url = https://github.com/cocoxwho-thedev/CxW-Amethyst-Android.git
+[submodule "rust-edition"]
+	path = rust-edition
+	url = https://github.com/cocoxwho-thedev/CxW-Rust-System.git

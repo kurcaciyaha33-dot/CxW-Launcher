@@ -8,17 +8,17 @@ from pathlib import Path
 
 APP_NAME = "CxW Launcher"
 APP_SUBTITLE = "by CoCo X Who"
-APP_VERSION = "2.23.11.4"
+APP_VERSION = "2.23.11.9"
 
-# Minecraft: Rust Edition is Horizon (github.com/horizon-rust/horizon) —
-# Minecraft 26.3 rewritten in Rust by the Horizon Team. CxW downloads the
-# official game archive from Horizon's GitHub releases (not the Horizon
-# launcher), verifies it against SHA256SUMS, prepares resources from the
-# user's own Minecraft 26.3 copy, and runs horizon-client directly.
-# (Internal identifiers such as rust-edition/ and the
-# rust_edition_executable setting are kept so existing settings keep working.)
-JAVA_RUST_REWRITE_NAME = "Minecraft: Rust Edition"
-JAVA_RUST_REWRITE_SHORT = "Rust Edition"
+# CxW Rust System is CoCo X Who?'s native Rust voxel game system: one
+# native program, no JVM, no Java runtime, and no external game download.
+# It lives in its own repository (github.com/cocoxwho-thedev/CxW-Rust-System),
+# is referenced here as the rust-edition/ submodule, and is bundled natively
+# beside the CxW Launcher executable in every desktop package.
+# (The legacy rust_edition_executable setting and the .minecraft-rust-edition
+# save folder are still honoured so existing settings and worlds keep working.)
+JAVA_RUST_REWRITE_NAME = "CxW Rust System"
+JAVA_RUST_REWRITE_SHORT = "Rust System"
 LAUNCHER_ID = "CxWLauncher"
 USER_AGENT = f"{LAUNCHER_ID}/{APP_VERSION} (python-minecraft-launcher)"
 
@@ -83,7 +83,8 @@ DEFAULT_SETTINGS = {
     "show_beta_versions": False,
     "show_alpha_versions": False,
     "last_instance": "",
-    "rust_edition_executable": "",
+    "cxw_rust_system_executable": "",
+    "rust_edition_executable": "",   # legacy alias of cxw_rust_system_executable
 }
 
 

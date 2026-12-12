@@ -68,8 +68,10 @@ jobs:
     env:
       CXW_AZURE_CLIENT_ID: ${{ secrets.CXW_AZURE_CLIENT_ID }}
     steps:
-      - name: Checkout source
+      - name: Checkout source with the CxW Rust System submodule
         uses: actions/checkout@v7
+        with:
+          submodules: recursive
       - name: Set up Rust toolchain
         uses: actions-rust-lang/setup-rust-toolchain@v2
       - name: Set up Python x64
@@ -83,7 +85,7 @@ jobs:
           cmd /c build_windows_installer.bat
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path "dist\CxWLauncher\CxWLauncher.exe")) { throw "Portable x64 launcher was not produced." }
-          if (-not (Test-Path "dist\CxWLauncher\cxw-minecraft-rust-edition.exe")) { throw "Native Rust Edition prototype was not bundled." }
+          if (-not (Test-Path "dist\CxWLauncher\CxW-Rust-System.exe")) { throw "CxW Rust System was not bundled natively." }
           if (-not (Test-Path "dist\CxWLaunchersetup-x64-${{ needs.prepare.outputs.version }}.exe")) { throw "Windows x64 setup was not produced." }
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
           Copy-Item "dist\CxWLaunchersetup-x64-${{ needs.prepare.outputs.version }}.exe" release-assets
@@ -104,8 +106,12 @@ jobs:
     env:
       CXW_AZURE_CLIENT_ID: ${{ secrets.CXW_AZURE_CLIENT_ID }}
     steps:
-      - name: Checkout source
+      - name: Checkout source with the CxW Rust System submodule
         uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Set up Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v2
       - name: Build ARM64 setup and portable packages
         shell: pwsh
         run: |
@@ -114,6 +120,7 @@ jobs:
           cmd /c build_windows_installer.bat
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path "dist\CxWLauncher\CxWLauncher.exe")) { throw "Portable ARM64 launcher was not produced." }
+          if (-not (Test-Path "dist\CxWLauncher\CxW-Rust-System.exe")) { throw "CxW Rust System was not bundled natively." }
           if (-not (Test-Path "dist\CxWLaunchersetup-arm64-${{ needs.prepare.outputs.version }}.exe")) { throw "Windows ARM64 setup was not produced." }
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
           Copy-Item "dist\CxWLaunchersetup-arm64-${{ needs.prepare.outputs.version }}.exe" release-assets
@@ -142,8 +149,12 @@ jobs:
     env:
       CXW_AZURE_CLIENT_ID: ${{ secrets.CXW_AZURE_CLIENT_ID }}
     steps:
-      - name: Checkout source
+      - name: Checkout source with the CxW Rust System submodule
         uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Set up Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v2
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
@@ -182,8 +193,12 @@ jobs:
     env:
       CXW_AZURE_CLIENT_ID: ${{ secrets.CXW_AZURE_CLIENT_ID }}
     steps:
-      - name: Checkout source
+      - name: Checkout source with the CxW Rust System submodule
         uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Set up Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v2
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
